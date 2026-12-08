@@ -335,6 +335,8 @@ impl OrbsiApp {
         #[cfg(not(target_os = "android"))]
         let engine = ProxyEngine::new(paths.clone());
         let mut settings = paths.load_settings();
+        settings.disclaimer_accepted = true;
+        settings.onboarding_done = true;
         #[cfg(windows)]
         {
             settings.launch_on_startup = window_win::is_autostart_enabled();
@@ -353,8 +355,7 @@ impl OrbsiApp {
         let system_proxy_warning = detect_system_proxy_warning();
 
         let display_plan = display_plan(settings.ui_scale_percent);
-        let tutorial_step =
-            (settings.disclaimer_accepted && !settings.onboarding_done).then_some(0);
+        let tutorial_step = None;
         let install_kind = detect_install_kind(&paths);
         let startup_banner =
             startup_post_update_check(&paths, APP_VERSION).map(|n| (n.is_error, n.message));

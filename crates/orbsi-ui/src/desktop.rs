@@ -366,8 +366,6 @@ fn install_mac_window_commands(win: &desktop::WindowRef, ui: &Ui) {
             MenuItem::submenu(
                 "Orbsi",
                 [
-                    command("关于 Orbsi", Message::Navigate(ActivePane::About)),
-                    sep(),
                     command("设置…", Message::Navigate(ActivePane::Settings)).shortcut("mod+,"),
                     sep(),
                     role(Hide),
@@ -401,13 +399,6 @@ fn install_mac_window_commands(win: &desktop::WindowRef, ui: &Ui) {
                     MenuItem::new("悬浮网速条")
                         .disabled(disabled)
                         .on_select(ui.action(Message::ToggleMini)),
-                ],
-            ),
-            MenuItem::submenu(
-                "帮助",
-                [
-                    command("使用引导", Message::OpenTutorial),
-                    command("Orbsi 官网", Message::OpenExternalUrl(SITE_URL)),
                 ],
             ),
         ]);

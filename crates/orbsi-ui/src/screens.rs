@@ -114,11 +114,10 @@ fn reveal(open: Signal<bool>, open_secs: f32, close_secs: f32) -> Signal<f32> {
     });
     fraction
 }
-const PANES: [ActivePane; 4] = [
+const PANES: [ActivePane; 3] = [
     ActivePane::Nodes,
     ActivePane::Import,
     ActivePane::Settings,
-    ActivePane::About,
 ];
 fn pane_icon(p: ActivePane, selected: bool) -> I {
     match (p, selected) {
@@ -241,14 +240,12 @@ pub fn main_screen() -> AnyElement {
                     Some(guide)
                 } else {
                     for (key, msg) in [
-                        ("F1", Message::OpenTutorial),
                         ("F2", Message::OpenPane(ActivePane::Settings)),
                         ("F3", Message::OpenPane(ActivePane::Import)),
                         ("F4", Message::ToggleThemeQuick),
                         ("F5", Message::CycleMode),
                         ("F6", Message::CycleUiScale),
                         ("F7", Message::ToggleMini),
-                        ("F9", Message::OpenPane(ActivePane::About)),
                         ("up", Message::StepNode(-1)),
                         ("down", Message::StepNode(1)),
                     ] {
@@ -354,41 +351,7 @@ fn titlebar(s: Style, c: Chrome, pane: Memo<ActivePane>) -> View {
                 .w(move || s.p((114. * c.tools_reveal.get()).round()))
                 .h(s.p(32.))
                 .overflow_hidden()
-                .relative()
-                .child(when(
-                    move || c.tools_reveal.get() > 0.,
-                    move || {
-                        view()
-                            .absolute()
-                            .right(px(0.))
-                            .h_full()
-                            .w(s.p(114.))
-                            .justify_center()
-                            .child(
-                                s.row(2.).child(
-                                    [
-                                        ("官网", Message::OpenExternalUrl(crate::app::SITE_URL)),
-                                        ("引导", Message::OpenTutorial),
-                                        ("关于", Message::Navigate(ActivePane::About)),
-                                    ]
-                                    .into_iter()
-                                    .map(|(name, msg)| {
-                                        button()
-                                            .w(s.p(34.))
-                                            .h(s.p(26.))
-                                            .items_center()
-                                            .justify_center()
-                                            .rounded(s.p(4.))
-                                            .hover(move |v| v.bg(p.surface_hover))
-                                            .accessibility_label(name)
-                                            .on_press(Ui::get().action(msg))
-                                            .child(s.text(name, 12., p.text_secondary, true))
-                                    })
-                                    .collect::<Vec<_>>(),
-                                ),
-                            )
-                    },
-                )),
+                .relative(),
         )
         .child(gear);
     view()
