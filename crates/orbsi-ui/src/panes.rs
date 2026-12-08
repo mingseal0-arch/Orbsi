@@ -1027,6 +1027,8 @@ pub fn settings(s: Style) -> AnyElement {
     let rules = ui.observe(|a| a.settings.use_global_rules);
     let override_dns = ui.observe(|a| a.settings.override_dns);
     let direct_draft = ui.observe(|a| a.direct_rule_draft.clone());
+    let rule_test_draft = ui.observe(|a| a.rule_test_draft.clone());
+    let rule_test_result = ui.observe(|a| a.rule_test_result.clone());
     let direct_rules = ui.observe(|a| a.settings.direct_rules.clone());
     let proxy_rules = ui.observe(|a| a.settings.proxy_rules.clone());
     let local_dns_draft = ui.observe(|a| a.local_dns_draft.clone());
@@ -1174,6 +1176,21 @@ pub fn settings(s: Style) -> AnyElement {
                     .child(s.action("添加", None, Message::AddDirectRule, 27., 12., true, true)),
             )
             .child(chips)
+            .child(
+                s.row(6.)
+                    .child(s.field(
+                        "规则命中自测（输入域名或 IP）…",
+                        rule_test_draft,
+                        Message::RuleTestInputChanged,
+                        Some(Message::RunRuleTest),
+                    ))
+                    .child(s.action("测试", None, Message::RunRuleTest, 27., 12., false, true)),
+            )
+            .child(dynamic(move || {
+                rule_test_result
+                    .get()
+                    .map(|res| s.text(res, 11.5, p.text_secondary, false))
+            }))
     };
     let dns_section = when(
         move || override_dns.get(),
@@ -1491,7 +1508,21 @@ pub fn settings(s: Style) -> AnyElement {
     #[cfg(windows)]
     let body = body.child(service)
         .child(dynamic(move || {
-            warn.get().map(|txt| s.text(txt, 12., p.warning, false))
+            warn.get().map(|txt| {
+                s.card()
+                    .px(s.p(9.))
+                    .py(s.p(6.))
+                    .gap(s.p(5.))
+                    .child(s.text(txt, 12., p.warning, false))
+                    .child(chip(
+                        s,
+                        "一键清除系统代理",
+                        Some(I::TrashDuotone),
+                        Message::ClearSystemProxy,
+                        false,
+                        true,
+                    ))
+            })
         }));
     view()
         .flex_1()

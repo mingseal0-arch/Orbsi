@@ -297,6 +297,44 @@ pub fn detect_system_proxy_warning() -> Option<String> {
     None
 }
 
+/// Clears Windows per-user IE/WinINET system proxy (`ProxyEnable = 0`) so residual proxy
+/// settings from other tools cannot hijack traffic away from TUN.
+#[cfg(windows)]
+pub fn clear_system_proxy() -> Result<(), String> {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_DWORD,
+    };
+
+    let subkey = to_wide(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
+    let enable_name = to_wide("ProxyEnable");
+    unsafe {
+        let mut hkey: HKEY = std::ptr::null_mut();
+        let open_rc = RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_WRITE, &mut hkey);
+        if open_rc != 0 {
+            return Err(format!("打开系统代理注册表项失败 (code {open_rc})"));
+        }
+        let disabled: u32 = 0;
+        let rc = RegSetValueExW(
+            hkey,
+            enable_name.as_ptr(),
+            0,
+            REG_DWORD,
+            &disabled as *const u32 as *const u8,
+            std::mem::size_of::<u32>() as u32,
+        );
+        RegCloseKey(hkey);
+        if rc != 0 {
+            return Err(format!("清除系统代理开关失败 (code {rc})"));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn clear_system_proxy() -> Result<(), String> {
+    Ok(())
+}
+
 /// Flushes Windows' OS-level DNS client resolver cache (`DnsFlushResolverCache` in `dnsapi.dll`)
 /// in <1ms with zero subprocess spawn, preventing stale pre-TUN or post-TUN DNS records.
 #[cfg(windows)]

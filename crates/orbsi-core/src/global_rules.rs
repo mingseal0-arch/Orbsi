@@ -658,6 +658,63 @@ pub fn normalize_dns_entry(raw: &str) -> Result<String, String> {
     Err("请输入有效的 DNS IP（如 223.5.5.5）或 DoH/DoT 地址（如 https://dns.alidns.com/dns-query）".to_string())
 }
 
+/// Previews which high-priority user/security rule a domain or IP will hit first.
+pub fn preview_rule_match(raw: &str, settings: &crate::config::AppSettings) -> String {
+    let entry = match normalize_direct_entry(raw) {
+        Ok(e) => e,
+        Err(e) => return e,
+    };
+    let matches_entry = |rule: &str| -> bool {
+        if rule == entry {
+            return true;
+        }
+        if !entry.contains('/') && entry.parse::<std::net::IpAddr>().is_err() {
+            return entry.ends_with(&format!(".{rule}"));
+        }
+        false
+    };
+    if let Some(hit) = settings.direct_rules.iter().find(|r| matches_entry(r)) {
+        return format!("命中：用户直连规则 ({hit}) → DIRECT");
+    }
+    if let Some(hit) = settings.proxy_rules.iter().find(|r| matches_entry(r)) {
+        return format!("命中：用户代理规则 ({hit}) → PROXY");
+    }
+    if settings.anti_webrtc && (entry.contains("stun") || entry.contains("turn")) {
+        return "命中：防 WebRTC 泄露规则 (UDP STUN/TURN) → REJECT".to_string();
+    }
+    if settings.anti_dns_leak
+        && matches!(
+            entry.as_str(),
+            "dns.google"
+                | "cloudflare-dns.com"
+                | "mozilla.cloudflare-dns.com"
+                | "dns.quad9.net"
+                | "8.8.8.8"
+                | "8.8.4.4"
+                | "1.1.1.1"
+                | "1.0.0.1"
+                | "9.9.9.9"
+        )
+    {
+        return "命中：防 DNS 泄露规则 → PROXY".to_string();
+    }
+    if settings.anti_ip_leak && !settings.ipv6 {
+        if let Ok(std::net::IpAddr::V6(v6)) = entry.parse::<std::net::IpAddr>() {
+            if !v6.is_loopback() && !v6.is_unspecified() && (v6.segments()[0] & 0xe000) == 0x2000 {
+                return "命中：防公网 IPv6 泄露规则 → REJECT".to_string();
+            }
+        }
+    }
+    if entry.ends_with(".cn") || entry == "cn" {
+        return "预计命中：国内直连规则 (.cn) → DIRECT".to_string();
+    }
+    if settings.use_global_rules {
+        "未命中置顶规则，将交由全局分流规则 (global-rules.yaml) 判定".to_string()
+    } else {
+        "未命中置顶规则，将交由当前订阅自带规则判定".to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -851,5 +908,18 @@ sub-rules:
         assert!(rules.contains(&"AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"));
         assert!(rules.contains(&"IP-CIDR6,2000::/3,REJECT,no-resolve"));
         assert_eq!(rules.last().copied(), Some("MATCH,Orbsi"));
+    }
+
+    #[test]
+    fn previews_user_and_security_rule_matches() {
+        let mut s = crate::config::AppSettings::default();
+        s.direct_rules.push("example.com".into());
+        s.proxy_rules.push("blocked.org".into());
+        s.anti_dns_leak = true;
+        s.anti_ip_leak = true;
+        assert!(preview_rule_match("api.example.com", &s).contains("DIRECT"));
+        assert!(preview_rule_match("blocked.org", &s).contains("PROXY"));
+        assert!(preview_rule_match("dns.google", &s).contains("防 DNS 泄露"));
+        assert!(preview_rule_match("2001:4860:4860::8888", &s).contains("IPv6"));
     }
 }

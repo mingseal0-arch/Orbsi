@@ -98,7 +98,7 @@ struct MihomoConnMetadata {
     network: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct MihomoConnItem {
     id: String,
     chains: Option<Vec<String>>,
@@ -649,6 +649,12 @@ impl ProxyEngine {
         if session.is_some() {
             // Flush Windows DNS cache after TUN teardown so browsers immediately resume direct DNS
             flush_windows_dns_cache();
+        }
+        // Scrub ephemeral runtime config files so node UUIDs/keys don't linger on disk.
+        let _ = fs::remove_file(self.paths.runtime_config_path());
+        #[cfg(windows)]
+        if let Some(local_base) = dirs::data_local_dir() {
+            let _ = fs::remove_file(local_base.join("Orbsi").join("runtime").join("config.yaml"));
         }
     }
 
@@ -1855,11 +1861,11 @@ mod tests {
     fn cleanup_only_touches_confirmed_unambiguous_old_connections() {
         let names = |names: &[&str]| Some(names.iter().map(|s| s.to_string()).collect());
         let list = || vec![
-            MihomoConnItem { id: "one".into(), chains: names(&["old", "PROXY"]) },
-            MihomoConnItem { id: "two".into(), chains: names(&["new", "GLOBAL"]) },
-            MihomoConnItem { id: "three".into(), chains: names(&["DIRECT", "old"]) },
-            MihomoConnItem { id: "four".into(), chains: None },
-            MihomoConnItem { id: "five".into(), chains: Some(vec![]) },
+            MihomoConnItem { id: "one".into(), chains: names(&["old", "PROXY"]), ..Default::default() },
+            MihomoConnItem { id: "two".into(), chains: names(&["new", "GLOBAL"]), ..Default::default() },
+            MihomoConnItem { id: "three".into(), chains: names(&["DIRECT", "old"]), ..Default::default() },
+            MihomoConnItem { id: "four".into(), chains: None, ..Default::default() },
+            MihomoConnItem { id: "five".into(), chains: Some(vec![]), ..Default::default() },
         ];
         assert_eq!(stale_ids(list(), Some("old")), vec!["one"]);
         assert_eq!(stale_ids(list(), None), vec!["one", "two"]);

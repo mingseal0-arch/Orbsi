@@ -184,6 +184,9 @@ pub enum Message {
     ToggleAntiWebrtc,
     ToggleAntiDnsLeak,
     ToggleAntiIpLeak,
+    ClearSystemProxy,
+    RuleTestInputChanged(String),
+    RunRuleTest,
     ToggleIpv6,
     AcceptDisclaimer,
     DeclineDisclaimer,
@@ -327,6 +330,8 @@ pub struct OrbsiApp {
     pub(super) banner_msg: Option<(bool, String)>,
     pub(super) url_draft: String,
     pub(super) direct_rule_draft: String,
+    pub(super) rule_test_draft: String,
+    pub(super) rule_test_result: Option<String>,
     pub(super) local_dns_draft: String,
     pub(super) direct_dns_draft: String,
     pub(super) overseas_dns_draft: String,
@@ -420,6 +425,8 @@ impl OrbsiApp {
             banner_msg: startup_banner,
             url_draft: String::new(),
             direct_rule_draft: String::new(),
+            rule_test_draft: String::new(),
+            rule_test_result: None,
             local_dns_draft: String::new(),
             direct_dns_draft: String::new(),
             overseas_dns_draft: String::new(),
@@ -1082,9 +1089,17 @@ impl OrbsiApp {
             Message::UrlImportDone { url, result } => {
                 match result {
                     Ok(fetched) => {
+                        let is_plaintext_http =
+                            url.trim_start().to_ascii_lowercase().starts_with("http://");
                         let name = fetched
                             .suggested_name.clone()
                             .unwrap_or_else(|| infer_name_from_url(&url));
+                        if is_plaintext_http {
+                            self.banner_msg = Some((
+                                true,
+                                "安全提醒：该订阅使用明文 HTTP，建议改用 HTTPS 订阅链接".into(),
+                            ));
+                        }
                         return self.prepare_import(
                             None,
                             Some(name),
@@ -1591,6 +1606,25 @@ impl OrbsiApp {
                         return self.start_connect(raw);
                     }
                 }
+            }
+            Message::ClearSystemProxy => {
+                match orbsi_core::win_net::clear_system_proxy() {
+                    Ok(()) => {
+                        self.system_proxy_warning = detect_system_proxy_warning();
+                        self.banner_msg = Some((false, "已清除 Windows 系统代理残留".into()));
+                    }
+                    Err(e) => self.banner_msg = Some((true, e)),
+                }
+            }
+            Message::RuleTestInputChanged(v) => {
+                self.rule_test_draft = v;
+            }
+            Message::RunRuleTest => {
+                let res = orbsi_core::global_rules::preview_rule_match(
+                    &self.rule_test_draft,
+                    &self.settings,
+                );
+                self.rule_test_result = Some(res);
             }
             Message::AcceptDisclaimer => {
                 self.settings.disclaimer_accepted = true;
