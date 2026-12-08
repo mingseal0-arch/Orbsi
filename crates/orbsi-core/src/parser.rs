@@ -511,7 +511,7 @@ fn harden_imported_dns(map: &mut Mapping, ipv6: bool, primary_group: &str) {
     };
 
     if needs_replacement {
-        map.insert(key, build_stable_redir_dns(ipv6, false, primary_group));
+        map.insert(key, build_stable_redir_dns(ipv6, false, primary_group, &[]));
         return;
     }
 
