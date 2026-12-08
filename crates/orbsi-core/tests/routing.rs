@@ -193,6 +193,7 @@ rules: ['SUB-RULE,(NETWORK,TCP),region', 'MATCH,DIRECT']
             override_dns: false,
             selected_node: Some("tcp-only".into()),
             global_rules_yaml: Some(DEFAULT_GLOBAL_RULES_YAML.into()),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -347,6 +348,7 @@ rules: ['SUB-RULE,(NETWORK,TCP),region', 'MATCH,DIRECT']
             override_dns: false,
             selected_node: Some("Orbsi".into()),
             global_rules_yaml: Some(DEFAULT_GLOBAL_RULES_YAML.into()),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -456,6 +458,7 @@ proxy-groups:
                 tun_enable: true,
                 selected_node: Some("remote".into()),
                 global_rules_yaml: Some(DEFAULT_GLOBAL_RULES_YAML.into()),
+                ..Default::default()
             },
         )
         .unwrap();

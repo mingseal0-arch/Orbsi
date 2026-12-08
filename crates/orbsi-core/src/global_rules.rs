@@ -407,6 +407,154 @@ pub fn rewrite_rule_target(rule: &str, primary_group: &str) -> String {
     }
 }
 
+/// Normalizes a user-supplied domain, URL, IP address, or CIDR range for direct routing.
+pub fn normalize_direct_entry(raw: &str) -> Result<String, String> {
+    let mut s = raw.trim();
+    if s.is_empty() {
+        return Err("请输入要直连的域名、IP 或网段".to_string());
+    }
+    if s.chars().any(|c| c.is_whitespace() || c.is_control() || c == ',') {
+        return Err("地址不能包含空格、逗号或换行符".to_string());
+    }
+
+    if s.contains("://") {
+        let parsed = url::Url::parse(s)
+            .map_err(|_| "无法识别该 URL，请输入有效的域名、IP 或网段".to_string())?;
+        let host = parsed
+            .host_str()
+            .ok_or_else(|| "URL 中缺少有效主机名".to_string())?;
+        return normalize_direct_entry(host);
+    }
+
+    // Strip brackets around IPv6 literal if present without port, or extract host from `[ipv6]:port`.
+    if let Some(rest) = s.strip_prefix('[') {
+        if let Some((inside, _)) = rest.split_once(']') {
+            s = inside;
+        }
+    }
+
+    if let Ok(ip) = s.parse::<std::net::IpAddr>() {
+        return Ok(ip.to_string());
+    }
+
+    if let Some((ip_part, prefix_part)) = s.split_once('/') {
+        let ip: std::net::IpAddr = ip_part
+            .parse()
+            .map_err(|_| "CIDR 网段中的 IP 地址格式无效".to_string())?;
+        let prefix: u8 = prefix_part
+            .parse()
+            .map_err(|_| "CIDR 网段掩码格式无效".to_string())?;
+        let max_prefix = if ip.is_ipv4() { 32 } else { 128 };
+        if prefix > max_prefix {
+            return Err(format!("CIDR 掩码不能大于 {max_prefix}"));
+        }
+        return Ok(format!("{ip}/{prefix}"));
+    }
+
+    // Strip optional `:port` for domain:port inputs.
+    if let Some((host, port)) = s.rsplit_once(':') {
+        if !host.is_empty() && port.chars().all(|c| c.is_ascii_digit()) && !port.is_empty() {
+            s = host;
+        }
+    }
+
+    let domain = s
+        .trim_start_matches("*.")
+        .trim_start_matches('.')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if domain.is_empty()
+        || domain.contains('/')
+        || domain.contains(':')
+        || !domain
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+        || (!domain.contains('.') && domain != "localhost")
+    {
+        return Err("请输入有效的域名（如 example.com）或 IP/网段（如 10.0.0.0/8）".to_string());
+    }
+    Ok(domain)
+}
+
+/// Converts a normalized direct entry into a Mihomo rule string.
+pub fn direct_entry_to_mihomo_rule(entry: &str) -> Option<String> {
+    let trimmed = entry.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(ip) = trimmed.parse::<std::net::IpAddr>() {
+        return Some(match ip {
+            std::net::IpAddr::V4(v4) => format!("IP-CIDR,{v4}/32,DIRECT,no-resolve"),
+            std::net::IpAddr::V6(v6) => format!("IP-CIDR6,{v6}/128,DIRECT,no-resolve"),
+        });
+    }
+    if let Some((ip_part, prefix_part)) = trimmed.split_once('/') {
+        if let (Ok(ip), Ok(prefix)) = (ip_part.parse::<std::net::IpAddr>(), prefix_part.parse::<u8>()) {
+            return Some(match ip {
+                std::net::IpAddr::V4(v4) => format!("IP-CIDR,{v4}/{prefix},DIRECT,no-resolve"),
+                std::net::IpAddr::V6(v6) => format!("IP-CIDR6,{v6}/{prefix},DIRECT,no-resolve"),
+            });
+        }
+    }
+    Some(format!("DOMAIN-SUFFIX,{trimmed},DIRECT"))
+}
+
+/// Prepends user direct-connect entries to `map["rules"]` so they match before proxy/reject rules.
+pub fn prepend_direct_rules_to_mapping(map: &mut Mapping, entries: &[String]) {
+    if entries.is_empty() {
+        return;
+    }
+    let mut direct_values: Vec<Value> = entries
+        .iter()
+        .filter_map(|e| direct_entry_to_mihomo_rule(e))
+        .map(Value::String)
+        .collect();
+    if direct_values.is_empty() {
+        return;
+    }
+    let rules_key = Value::String("rules".into());
+    if let Some(existing) = map.get_mut(&rules_key).and_then(|v| v.as_sequence_mut()) {
+        direct_values.append(existing);
+        *existing = direct_values;
+    } else {
+        map.insert(rules_key, Value::Sequence(direct_values));
+    }
+}
+
+/// Normalizes and validates a user-supplied DNS server entry (IP, IP:port, DoH, DoT, DoQ, etc.).
+pub fn normalize_dns_entry(raw: &str) -> Result<String, String> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return Err("请输入 DNS 服务器地址".to_string());
+    }
+    if s.chars().any(|c| c.is_whitespace() || c.is_control() || c == ',') {
+        return Err("DNS 地址不能包含空格、逗号或换行符".to_string());
+    }
+    let (addr_part, _tag) = s.split_once('#').unwrap_or((s, ""));
+    if addr_part.is_empty() {
+        return Err("DNS 地址不能为空".to_string());
+    }
+    if addr_part.eq_ignore_ascii_case("system") || addr_part.starts_with("dhcp://") {
+        return Ok(s.to_string());
+    }
+    if let Some((scheme, rest)) = addr_part.split_once("://") {
+        let allowed = matches!(
+            scheme.to_ascii_lowercase().as_str(),
+            "https" | "http" | "tls" | "quic" | "tcp" | "udp"
+        );
+        if !allowed || rest.is_empty() {
+            return Err("不支持的 DNS 协议（支持 IP、https://、tls://、quic://、tcp://、udp://）".to_string());
+        }
+        return Ok(s.to_string());
+    }
+    if addr_part.parse::<std::net::IpAddr>().is_ok()
+        || addr_part.parse::<std::net::SocketAddr>().is_ok()
+    {
+        return Ok(s.to_string());
+    }
+    Err("请输入有效的 DNS IP（如 223.5.5.5）或 DoH/DoT 地址（如 https://dns.alidns.com/dns-query）".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -534,5 +682,49 @@ sub-rules:
         let err = apply_global_rules_to_mapping(&mut map, "rules: [", "Orbsi")
             .expect_err("broken yaml must error");
         assert!(err.contains("global-rules.yaml"));
+    }
+
+    #[test]
+    fn normalizes_and_prepends_direct_entries() {
+        assert_eq!(normalize_direct_entry("*.Example.COM").unwrap(), "example.com");
+        assert_eq!(normalize_direct_entry("https://sub.test.org:8443/path").unwrap(), "sub.test.org");
+        assert_eq!(normalize_direct_entry("1.2.3.4").unwrap(), "1.2.3.4");
+        assert_eq!(normalize_direct_entry("10.20.0.0/16").unwrap(), "10.20.0.0/16");
+        assert_eq!(normalize_direct_entry("2001:db8::/32").unwrap(), "2001:db8::/32");
+        assert!(normalize_direct_entry("").is_err());
+        assert!(normalize_direct_entry("bad,entry").is_err());
+
+        let mut map = Mapping::new();
+        map.insert(
+            Value::String("rules".into()),
+            Value::Sequence(vec![Value::String("MATCH,Orbsi".into())]),
+        );
+        prepend_direct_rules_to_mapping(
+            &mut map,
+            &[
+                "example.com".into(),
+                "1.2.3.4".into(),
+                "10.20.0.0/16".into(),
+                "2001:db8::1".into(),
+            ],
+        );
+        let rules = map["rules"].as_sequence().unwrap();
+        assert_eq!(rules[0], "DOMAIN-SUFFIX,example.com,DIRECT");
+        assert_eq!(rules[1], "IP-CIDR,1.2.3.4/32,DIRECT,no-resolve");
+        assert_eq!(rules[2], "IP-CIDR,10.20.0.0/16,DIRECT,no-resolve");
+        assert_eq!(rules[3], "IP-CIDR6,2001:db8::1/128,DIRECT,no-resolve");
+        assert_eq!(rules[4], "MATCH,Orbsi");
+    }
+
+    #[test]
+    fn validates_custom_dns_entries() {
+        assert_eq!(normalize_dns_entry("223.5.5.5").unwrap(), "223.5.5.5");
+        assert_eq!(
+            normalize_dns_entry("https://dns.alidns.com/dns-query").unwrap(),
+            "https://dns.alidns.com/dns-query"
+        );
+        assert_eq!(normalize_dns_entry("tls://1.1.1.1").unwrap(), "tls://1.1.1.1");
+        assert!(normalize_dns_entry("not a dns").is_err());
+        assert!(normalize_dns_entry("ftp://1.1.1.1").is_err());
     }
 }

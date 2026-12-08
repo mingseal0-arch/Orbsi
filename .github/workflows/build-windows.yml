@@ -1,0 +1,33 @@
+name: Build Orbsi (Windows x64)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run orbsi-core tests
+        run: cargo test -p orbsi-core --locked
+
+      - name: Build release binaries
+        run: cargo build --release --locked --workspace
+
+      - name: Upload Windows binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: Orbsi-Windows-x64
+          path: |
+            target/release/orbsi.exe
+            target/release/orbsi-helper.exe
+            target/release/orbsi-updater.exe

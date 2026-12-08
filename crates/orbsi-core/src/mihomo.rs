@@ -337,6 +337,8 @@ impl ProxyEngine {
                 tun_enable: true,
                 selected_node: settings.selected_node.clone(),
                 global_rules_yaml,
+                custom_dns: settings.custom_dns.clone(),
+                direct_rules: settings.direct_rules.clone(),
             },
         )?;
 
@@ -682,6 +684,8 @@ impl ProxyEngine {
             selected_node: settings.selected_node.clone(),
             global_rules_yaml: settings.use_global_rules
                 .then(|| self.paths.load_global_rules_yaml()).transpose()?,
+            custom_dns: settings.custom_dns.clone(),
+            direct_rules: settings.direct_rules.clone(),
         })?;
         let url = format!("http://{}/configs?force=false", session.controller_addr);
         if !self.operation_is_current(operation) { return Err("连接已更换".into()); }
@@ -851,6 +855,7 @@ impl ProxyEngine {
                 tun_enable: false,
                 selected_node: None,
                 global_rules_yaml: None,
+                ..Default::default()
             },
         )?;
         fs::write(&cfg_path, built.yaml.as_bytes()).map_err(|e| format!("写入测速配置失败: {e}"))?;
@@ -1440,7 +1445,7 @@ pub fn validate_provider_nodes(paths: &AppPaths, raw: &str) -> Result<(), String
     let built = build_runtime_config(raw, &RuntimeConfigOptions {
         controller_addr: "127.0.0.1:0".into(), controller_secret: String::new(),
         mode: ProxyMode::Rule, override_dns: false, ipv6: false, tun_enable: false,
-        selected_node: None, global_rules_yaml: None,
+        selected_node: None, global_rules_yaml: None, ..Default::default()
     })?;
     let mut doc: serde_yaml_ng::Mapping = serde_yaml_ng::from_str(&built.yaml)
         .map_err(|_| "无法解析节点集合")?;

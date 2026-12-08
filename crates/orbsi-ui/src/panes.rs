@@ -815,6 +815,11 @@ pub fn settings(s: Style) -> AnyElement {
     let p = s.pal;
     let ui = Ui::get();
     let rules = ui.observe(|a| a.settings.use_global_rules);
+    let override_dns = ui.observe(|a| a.settings.override_dns);
+    let direct_draft = ui.observe(|a| a.direct_rule_draft.clone());
+    let direct_rules = ui.observe(|a| a.settings.direct_rules.clone());
+    let dns_draft = ui.observe(|a| a.custom_dns_draft.clone());
+    let custom_dns = ui.observe(|a| a.settings.custom_dns.clone());
     #[cfg(not(target_os = "android"))]
     let pref = ui.observe(|a| a.settings.ui_scale_percent);
     #[cfg(not(target_os = "android"))]
@@ -867,6 +872,125 @@ pub fn settings(s: Style) -> AnyElement {
                     Message::OpenGlobalRulesFile,
                 ))
                 .child(action("恢复默认", None, Message::ResetGlobalRulesFile))
+        },
+    );
+    let direct_section = {
+        let chips = dynamic(move || {
+            let items = direct_rules.get();
+            if items.is_empty() {
+                return None;
+            }
+            let mut row = s.row(5.).flex_wrap();
+            for item in items {
+                let rm = item.clone();
+                row = row.child(
+                    view()
+                        .h(s.p(22.))
+                        .pl(s.p(7.))
+                        .pr(s.p(4.))
+                        .flex_row()
+                        .items_center()
+                        .gap(s.p(4.))
+                        .rounded(s.p(5.))
+                        .border(s.p(1.))
+                        .border_color(p.border)
+                        .bg(p.input_bg)
+                        .child(s.text(item.clone(), 11.5, p.text_secondary, false).number_of_lines(1))
+                        .child(
+                            button()
+                                .w(s.p(16.))
+                                .h(s.p(16.))
+                                .items_center()
+                                .justify_center()
+                                .accessibility_label(format!("移除 {item}"))
+                                .on_press(Ui::get().action(Message::RemoveDirectRule(rm)))
+                                .child(s.image(I::XCircleFill, 12., p.text_muted)),
+                        ),
+                );
+            }
+            Some(row)
+        });
+        s.card()
+            .px(s.p(9.))
+            .py(s.p(6.))
+            .gap(s.p(5.))
+            .child(
+                s.row(6.)
+                    .justify_between()
+                    .child(s.text("直连地址 / 域名", 12., p.text_primary, true))
+                    .child(s.text("优先直连 · 支持域名、IP 或网段", 11., p.text_muted, false)),
+            )
+            .child(
+                s.row(6.)
+                    .child(s.field(
+                        "输入域名或 IP（如 example.com 或 10.0.0.0/8）…",
+                        direct_draft,
+                        Message::DirectRuleInputChanged,
+                        Some(Message::AddDirectRule),
+                    ))
+                    .child(s.action("添加", None, Message::AddDirectRule, 27., 12., true, true)),
+            )
+            .child(chips)
+    };
+    let dns_section = when(
+        move || override_dns.get(),
+        move || {
+            let chips = dynamic(move || {
+                let items = custom_dns.get();
+                if items.is_empty() {
+                    return None;
+                }
+                let mut row = s.row(5.).flex_wrap();
+                for item in items {
+                    let rm = item.clone();
+                    row = row.child(
+                        view()
+                            .h(s.p(22.))
+                            .pl(s.p(7.))
+                            .pr(s.p(4.))
+                            .flex_row()
+                            .items_center()
+                            .gap(s.p(4.))
+                            .rounded(s.p(5.))
+                            .border(s.p(1.))
+                            .border_color(p.border)
+                            .bg(p.input_bg)
+                            .child(s.text(item.clone(), 11.5, p.text_secondary, false).number_of_lines(1))
+                            .child(
+                                button()
+                                    .w(s.p(16.))
+                                    .h(s.p(16.))
+                                    .items_center()
+                                    .justify_center()
+                                    .accessibility_label(format!("移除 {item}"))
+                                    .on_press(Ui::get().action(Message::RemoveCustomDns(rm)))
+                                    .child(s.image(I::XCircleFill, 12., p.text_muted)),
+                            ),
+                    );
+                }
+                Some(row)
+            });
+            s.card()
+                .px(s.p(9.))
+                .py(s.p(6.))
+                .gap(s.p(5.))
+                .child(
+                    s.row(6.)
+                        .justify_between()
+                        .child(s.text("自定义 DNS 服务器", 12., p.text_primary, true))
+                        .child(s.text("留空则使用内置加密 DoH", 11., p.text_muted, false)),
+                )
+                .child(
+                    s.row(6.)
+                        .child(s.field(
+                            "输入 DNS（如 223.5.5.5 或 https://dns.alidns.com/dns-query）…",
+                            dns_draft,
+                            Message::CustomDnsInputChanged,
+                            Some(Message::AddCustomDns),
+                        ))
+                        .child(s.action("添加", None, Message::AddCustomDns, 27., 12., true, true)),
+                )
+                .child(chips)
         },
     );
     let segment = move |label: &str, icon: Option<I>, msg: Message, active: bool| {
@@ -1027,14 +1151,16 @@ pub fn settings(s: Style) -> AnyElement {
             Message::ToggleGlobalRules,
         ))
         .child(rule_section)
+        .child(direct_section)
         .child(toggle(
             s,
             "覆写 DNS",
-            "默认关 · 开启加密 DoH（默认已防 Fake-IP 抽风）",
+            "默认关 · 开启加密 DoH 或自定义 DNS（默认已防 Fake-IP 抽风）",
             (I::ShieldCheckDuotone, I::ShieldCheckFill),
             |a| a.override_dns,
             Message::ToggleOverrideDns,
         ))
+        .child(dns_section)
         .child(toggle(
             s,
             "启用 IPv6",

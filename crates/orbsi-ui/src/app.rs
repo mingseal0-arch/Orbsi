@@ -151,7 +151,13 @@ pub enum Message {
     ToggleGlobalRules,
     OpenGlobalRulesFile,
     ResetGlobalRulesFile,
+    DirectRuleInputChanged(String),
+    AddDirectRule,
+    RemoveDirectRule(String),
     ToggleOverrideDns,
+    CustomDnsInputChanged(String),
+    AddCustomDns,
+    RemoveCustomDns(String),
     ToggleIpv6,
     AcceptDisclaimer,
     DeclineDisclaimer,
@@ -294,6 +300,8 @@ pub struct OrbsiApp {
     pub(super) helper_busy: bool,
     pub(super) banner_msg: Option<(bool, String)>,
     pub(super) url_draft: String,
+    pub(super) direct_rule_draft: String,
+    pub(super) custom_dns_draft: String,
     pub(super) node_query: String,
     pub(super) sort_by_delay: bool,
     pub(super) speed_down_bps: u64,
@@ -379,6 +387,8 @@ impl OrbsiApp {
             helper_busy: false,
             banner_msg: startup_banner,
             url_draft: String::new(),
+            direct_rule_draft: String::new(),
+            custom_dns_draft: String::new(),
             node_query: String::new(),
             sort_by_delay: false,
             speed_down_bps: 0,
@@ -1309,6 +1319,86 @@ impl OrbsiApp {
                 self.settings.override_dns = !self.settings.override_dns;
                 self.save_settings_quiet();
                 if self.is_connected() {
+                    if let Some(raw) = self.active_raw_yaml.clone() {
+                        return self.start_connect(raw);
+                    }
+                }
+            }
+            Message::DirectRuleInputChanged(v) => {
+                self.direct_rule_draft = v;
+            }
+            Message::AddDirectRule => {
+                match orbsi_core::global_rules::normalize_direct_entry(&self.direct_rule_draft) {
+                    Ok(entry) => {
+                        if self.settings.direct_rules.contains(&entry) {
+                            self.direct_rule_draft.clear();
+                            self.banner_msg = Some((false, "该直连地址已存在".into()));
+                        } else {
+                            self.settings.direct_rules.push(entry);
+                            self.save_settings_quiet();
+                            self.direct_rule_draft.clear();
+                            self.banner_msg = Some((
+                                false,
+                                if self.is_connected() {
+                                    "已添加直连地址，正在重新应用…".into()
+                                } else {
+                                    "已添加直连地址".into()
+                                },
+                            ));
+                            if self.is_connected() {
+                                if let Some(raw) = self.active_raw_yaml.clone() {
+                                    return self.start_connect(raw);
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => self.banner_msg = Some((true, e)),
+                }
+            }
+            Message::RemoveDirectRule(entry) => {
+                self.settings.direct_rules.retain(|x| x != &entry);
+                self.save_settings_quiet();
+                if self.is_connected() {
+                    if let Some(raw) = self.active_raw_yaml.clone() {
+                        return self.start_connect(raw);
+                    }
+                }
+            }
+            Message::CustomDnsInputChanged(v) => {
+                self.custom_dns_draft = v;
+            }
+            Message::AddCustomDns => {
+                match orbsi_core::global_rules::normalize_dns_entry(&self.custom_dns_draft) {
+                    Ok(entry) => {
+                        if self.settings.custom_dns.contains(&entry) {
+                            self.custom_dns_draft.clear();
+                            self.banner_msg = Some((false, "该 DNS 服务器已存在".into()));
+                        } else {
+                            self.settings.custom_dns.push(entry);
+                            self.save_settings_quiet();
+                            self.custom_dns_draft.clear();
+                            self.banner_msg = Some((
+                                false,
+                                if self.is_connected() && self.settings.override_dns {
+                                    "已添加自定义 DNS，正在重新应用…".into()
+                                } else {
+                                    "已添加自定义 DNS".into()
+                                },
+                            ));
+                            if self.is_connected() && self.settings.override_dns {
+                                if let Some(raw) = self.active_raw_yaml.clone() {
+                                    return self.start_connect(raw);
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => self.banner_msg = Some((true, e)),
+                }
+            }
+            Message::RemoveCustomDns(entry) => {
+                self.settings.custom_dns.retain(|x| x != &entry);
+                self.save_settings_quiet();
+                if self.is_connected() && self.settings.override_dns {
                     if let Some(raw) = self.active_raw_yaml.clone() {
                         return self.start_connect(raw);
                     }

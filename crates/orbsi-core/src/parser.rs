@@ -12,7 +12,7 @@ pub struct ParsedProfile {
     pub primary_group: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct RuntimeConfigOptions {
     pub controller_addr: String,
     pub controller_secret: String,
@@ -24,6 +24,10 @@ pub struct RuntimeConfigOptions {
     /// Optional global rules YAML (`rule-providers` + `rules`) that overrides the subscription's
     /// bundled rules when `tun_enable == true`. Target `PROXY` is rewritten to `primary_group`.
     pub global_rules_yaml: Option<String>,
+    /// User-configured custom DNS servers (used when `override_dns == true`).
+    pub custom_dns: Vec<String>,
+    /// User-configured direct-connect domains, IPs, or CIDRs prepended to `rules`.
+    pub direct_rules: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -265,6 +269,9 @@ pub fn build_runtime_config(
         // GitHub-hosted .mrs/.yaml rulesets download reliably in China and cache across restarts.
         harden_rule_providers(&mut map, &primary_group);
 
+        // Prepend user-configured direct-connect domains/IPs at the very top of `rules`.
+        crate::global_rules::prepend_direct_rules_to_mapping(&mut map, &opts.direct_rules);
+
         // Only enable Windows socket-table process inspection if rules actually match PROCESS-*.
         let has_proc_rules = rules_use_process_matching(&map);
         map.insert(
@@ -291,7 +298,7 @@ pub fn build_runtime_config(
         if opts.override_dns {
             map.insert(
                 Value::String("dns".into()),
-                build_stable_redir_dns(opts.ipv6, true, &primary_group),
+                build_stable_redir_dns(opts.ipv6, true, &primary_group, &opts.custom_dns),
             );
         } else {
             harden_imported_dns(&mut map, opts.ipv6, &primary_group);
@@ -552,6 +559,7 @@ fn build_stable_redir_dns(
     ipv6: bool,
     encrypted_domestic_doh: bool,
     primary_group: &str,
+    custom_dns: &[String],
 ) -> Value {
     let domestic_dns: Vec<Value> = if encrypted_domestic_doh {
         vec![
@@ -612,12 +620,28 @@ fn build_stable_redir_dns(
         Value::String("direct-nameserver-follow-policy".into()),
         Value::Bool(false),
     );
+    let default_ns: Vec<Value> = {
+        let custom_ips: Vec<Value> = custom_dns
+            .iter()
+            .filter_map(|entry| {
+                let addr = entry.split('#').next()?.trim();
+                addr.parse::<std::net::IpAddr>()
+                    .ok()
+                    .map(|ip| Value::String(ip.to_string()))
+            })
+            .collect();
+        if custom_ips.is_empty() {
+            vec![
+                Value::String("223.5.5.5".into()),
+                Value::String("119.29.29.29".into()),
+            ]
+        } else {
+            custom_ips
+        }
+    };
     dns.insert(
         Value::String("default-nameserver".into()),
-        Value::Sequence(vec![
-            Value::String("223.5.5.5".into()),
-            Value::String("119.29.29.29".into()),
-        ]),
+        Value::Sequence(default_ns),
     );
     dns.insert(
         Value::String("proxy-server-nameserver".into()),
@@ -631,12 +655,20 @@ fn build_stable_redir_dns(
         Value::String("nameserver-policy".into()),
         Value::Mapping(policy),
     );
-    dns.insert(
-        Value::String("nameserver".into()),
-        Value::Sequence(vec![
+    let nameservers: Vec<Value> = if custom_dns.is_empty() {
+        vec![
             Value::String(format!("tcp://8.8.8.8#{proxy_tag}")),
             Value::String(format!("tcp://1.1.1.1#{proxy_tag}")),
-        ]),
+        ]
+    } else {
+        custom_dns
+            .iter()
+            .map(|s| Value::String(s.clone()))
+            .collect()
+    };
+    dns.insert(
+        Value::String("nameserver".into()),
+        Value::Sequence(nameservers),
     );
     Value::Mapping(dns)
 }
@@ -2062,6 +2094,7 @@ rules:
             tun_enable: false,
             selected_node: None,
             global_rules_yaml: None,
+            ..Default::default()
         };
         for source in [
             "trojan://example@127.0.0.1:443#Local",
@@ -2125,6 +2158,7 @@ dns: {enable: true, listen: 0.0.0.0:5053, nameserver: [127.0.0.1]}
             tun_enable: true,
             selected_node: Some("removed".into()),
             global_rules_yaml: None,
+            ..Default::default()
         };
         let built = build_runtime_config(source, &options).unwrap();
         let doc: Value = serde_yaml_ng::from_str(&built.yaml).unwrap();
@@ -2151,6 +2185,7 @@ dns: {enable: true, listen: 0.0.0.0:5053, nameserver: [127.0.0.1]}
                 tun_enable: true,
                 selected_node: Some("美国 · 硅谷 02".into()),
                 global_rules_yaml: None,
+                ..Default::default()
             },
         )
         .expect("build runtime");
@@ -2192,6 +2227,7 @@ dns: {enable: true, listen: 0.0.0.0:5053, nameserver: [127.0.0.1]}
                 tun_enable: true,
                 selected_node: None,
                 global_rules_yaml: None,
+                ..Default::default()
             },
         )
         .expect("build runtime");
@@ -2274,6 +2310,7 @@ rules:
                 tun_enable: true,
                 selected_node: Some("Node A".into()),
                 global_rules_yaml: None,
+                ..Default::default()
             },
         )
         .expect("build with geosite dns fallback");
@@ -2372,6 +2409,7 @@ rules:
                 tun_enable: true,
                 selected_node: Some("香港 01".into()),
                 global_rules_yaml: None,
+                ..Default::default()
             },
         )
         .expect("build airport nightmare tun config");
@@ -2424,6 +2462,7 @@ rules: [MATCH,Proxy]
                 tun_enable: true,
                 selected_node: Some("HK 1".into()),
                 global_rules_yaml: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2444,6 +2483,7 @@ rules: [MATCH,Proxy]
                 tun_enable: false,
                 selected_node: None,
                 global_rules_yaml: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2555,6 +2595,7 @@ rules:
                 tun_enable: true,
                 selected_node: Some("日本 01".into()),
                 global_rules_yaml: None,
+                ..Default::default()
             },
         )
         .expect("build airport runtime");
@@ -2606,6 +2647,7 @@ rules:
                 tun_enable: true,
                 selected_node: Some("US 01".into()),
                 global_rules_yaml: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2627,6 +2669,7 @@ rules:
                 tun_enable: false,
                 selected_node: None,
                 global_rules_yaml: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2665,6 +2708,7 @@ rules:
                     selected_node: Some("日本 · 东京 01".into()),
                     global_rules_yaml: use_global
                         .then(|| crate::global_rules::DEFAULT_GLOBAL_RULES_YAML.to_string()),
+                    ..Default::default()
                 },
             )
             .expect("build runtime yaml");
@@ -2731,6 +2775,7 @@ rules:
                     selected_node: Some("日本 · 东京 01".into()),
                     global_rules_yaml: use_global
                         .then(|| crate::global_rules::DEFAULT_GLOBAL_RULES_YAML.to_string()),
+                    ..Default::default()
                 },
             )
             .expect("build mmdb trap yaml");

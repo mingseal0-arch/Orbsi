@@ -77,6 +77,12 @@ pub struct AppSettings {
     /// Override DNS is strictly OFF by default.
     #[serde(default)]
     pub override_dns: bool,
+    /// User-configured custom DNS servers (applied when `override_dns` is enabled).
+    #[serde(default)]
+    pub custom_dns: Vec<String>,
+    /// User-configured direct-connect domains, IPs, or CIDRs prepended to runtime `rules`.
+    #[serde(default)]
+    pub direct_rules: Vec<String>,
     /// IPv6 is strictly OFF by default.
     #[serde(default)]
     pub ipv6: bool,
@@ -121,6 +127,8 @@ impl Default for AppSettings {
             mode: ProxyMode::Rule,
             use_global_rules: true,
             override_dns: false,
+            custom_dns: Vec::new(),
+            direct_rules: Vec::new(),
             ipv6: false,
             theme: ThemeMode::Light,
             mini_style: MiniStyle::Compact,
