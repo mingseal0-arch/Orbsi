@@ -538,7 +538,7 @@ fn node_list(s: Style, count: Memo<usize>) -> View {
         .min_h(px(0.))
         .flex_1()
         .child(when(
-            move || count.get() > 8,
+            move || count.get() > 0,
             move || {
                 s.row(6.)
                     .px(s.p(12.))
