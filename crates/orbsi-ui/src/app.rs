@@ -896,6 +896,12 @@ impl OrbsiApp {
                 if let Some(node) = Arc::make_mut(&mut self.nodes).iter_mut().find(|n| n.name == node_name) {
                     node.set_delay(delay);
                 }
+                if matches!(delay, DelayResult::Err(_)) {
+                    self.banner_msg = Some((
+                        true,
+                        format!("当前节点「{node_name}」连通性探测失败，请检查节点是否有效或切换其他节点"),
+                    ));
+                }
             }
             Message::DisconnectDone => {
                 self.helper_state = query_helper_state();

@@ -147,6 +147,8 @@ rules:
   - IP-CIDR6,fc00::/7,DIRECT,no-resolve
   - IP-CIDR6,fe80::/10,DIRECT,no-resolve
   - IP-CIDR6,ff00::/8,DIRECT,no-resolve
+  - DOMAIN-SUFFIX,msftconnecttest.com,DIRECT
+  - DOMAIN-SUFFIX,msftncsi.com,DIRECT
 
   # 2. 禁止 Claude 及风控域名走 UDP/QUIC（强制走 TCP，杜绝 QUIC 漏 IP）
   - AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,anthropic)),REJECT
