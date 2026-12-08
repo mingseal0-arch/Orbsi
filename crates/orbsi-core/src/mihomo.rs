@@ -376,6 +376,9 @@ impl ProxyEngine {
                 custom_dns: settings.custom_dns.clone(),
                 direct_rules: settings.direct_rules.clone(),
                 proxy_rules: settings.proxy_rules.clone(),
+                anti_webrtc: settings.anti_webrtc,
+                anti_dns_leak: settings.anti_dns_leak,
+                anti_ip_leak: settings.anti_ip_leak,
             },
         )?;
 
@@ -724,6 +727,9 @@ impl ProxyEngine {
             custom_dns: settings.custom_dns.clone(),
             direct_rules: settings.direct_rules.clone(),
             proxy_rules: settings.proxy_rules.clone(),
+            anti_webrtc: settings.anti_webrtc,
+            anti_dns_leak: settings.anti_dns_leak,
+            anti_ip_leak: settings.anti_ip_leak,
         })?;
         let url = format!("http://{}/configs?force=false", session.controller_addr);
         if !self.operation_is_current(operation) { return Err("连接已更换".into()); }

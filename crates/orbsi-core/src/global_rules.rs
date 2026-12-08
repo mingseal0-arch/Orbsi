@@ -509,6 +509,74 @@ pub fn prepend_direct_rules_to_mapping(map: &mut Mapping, entries: &[String]) {
     prepend_user_rules_to_mapping(map, entries, &[], "PROXY");
 }
 
+/// Prepends leak-prevention rules (WebRTC, DNS, IPv6/QUIC) to `map["rules"]`.
+pub fn prepend_security_rules_to_mapping(
+    map: &mut Mapping,
+    anti_webrtc: bool,
+    anti_dns_leak: bool,
+    anti_ip_leak: bool,
+    ipv6_enabled: bool,
+    primary_group: &str,
+) {
+    if !anti_webrtc && !anti_dns_leak && !anti_ip_leak {
+        return;
+    }
+    let mut sec: Vec<Value> = Vec::new();
+    if anti_webrtc {
+        for rule in [
+            "AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT",
+            "AND,((NETWORK,UDP),(DST-PORT,5349)),REJECT",
+            "AND,((NETWORK,UDP),(DST-PORT,19302-19305)),REJECT",
+            "AND,((NETWORK,UDP),(DOMAIN-KEYWORD,stun)),REJECT",
+            "AND,((NETWORK,UDP),(DOMAIN-KEYWORD,turn)),REJECT",
+        ] {
+            sec.push(Value::String(rule.to_string()));
+        }
+    }
+    if anti_dns_leak {
+        sec.push(Value::String("DST-PORT,853,REJECT".to_string()));
+        for resolver_domain in [
+            "dns.google",
+            "cloudflare-dns.com",
+            "mozilla.cloudflare-dns.com",
+            "dns.quad9.net",
+        ] {
+            sec.push(Value::String(format!(
+                "AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN,{resolver_domain})),REJECT"
+            )));
+            sec.push(Value::String(format!(
+                "DOMAIN,{resolver_domain},{primary_group}"
+            )));
+        }
+        for resolver_ip in [
+            "8.8.8.8/32",
+            "8.8.4.4/32",
+            "1.1.1.1/32",
+            "1.0.0.1/32",
+            "9.9.9.9/32",
+        ] {
+            sec.push(Value::String(format!(
+                "IP-CIDR,{resolver_ip},{primary_group},no-resolve"
+            )));
+        }
+    }
+    if anti_ip_leak {
+        sec.push(Value::String(
+            "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT".to_string(),
+        ));
+        if !ipv6_enabled {
+            sec.push(Value::String("IP-CIDR6,2000::/3,REJECT,no-resolve".to_string()));
+        }
+    }
+    let rules_key = Value::String("rules".into());
+    if let Some(existing) = map.get_mut(&rules_key).and_then(|v| v.as_sequence_mut()) {
+        sec.append(existing);
+        *existing = sec;
+    } else {
+        map.insert(rules_key, Value::Sequence(sec));
+    }
+}
+
 /// Prepends user direct and proxy-forced entries to `map["rules"]`.
 pub fn prepend_user_rules_to_mapping(
     map: &mut Mapping,
@@ -746,5 +814,27 @@ sub-rules:
         assert_eq!(normalize_dns_entry("tls://1.1.1.1").unwrap(), "tls://1.1.1.1");
         assert!(normalize_dns_entry("not a dns").is_err());
         assert!(normalize_dns_entry("ftp://1.1.1.1").is_err());
+    }
+
+    #[test]
+    fn prepends_security_leak_prevention_rules() {
+        let mut map = Mapping::new();
+        map.insert(
+            Value::String("rules".into()),
+            Value::Sequence(vec![Value::String("MATCH,Orbsi".into())]),
+        );
+        prepend_security_rules_to_mapping(&mut map, true, true, true, false, "Orbsi");
+        let rules: Vec<&str> = map["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert!(rules.contains(&"AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT"));
+        assert!(rules.contains(&"DST-PORT,853,REJECT"));
+        assert!(rules.contains(&"IP-CIDR,1.1.1.1/32,Orbsi,no-resolve"));
+        assert!(rules.contains(&"AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"));
+        assert!(rules.contains(&"IP-CIDR6,2000::/3,REJECT,no-resolve"));
+        assert_eq!(rules.last().copied(), Some("MATCH,Orbsi"));
     }
 }

@@ -1408,6 +1408,30 @@ pub fn settings(s: Style) -> AnyElement {
             |a| a.ipv6,
             Message::ToggleIpv6,
         ))
+        .child(toggle(
+            s,
+            "防 WebRTC 泄露",
+            "默认关 · 拦截 STUN/TURN UDP 探测，防止浏览器暴露真实 IP",
+            (I::ShieldCheckDuotone, I::ShieldCheckFill),
+            |a| a.anti_webrtc,
+            Message::ToggleAntiWebrtc,
+        ))
+        .child(toggle(
+            s,
+            "防 DNS 泄露",
+            "默认关 · 阻断外部 DoT(853) 并强制公共 DoH/DNS 走代理",
+            (I::ShieldCheckDuotone, I::ShieldCheckFill),
+            |a| a.anti_dns_leak,
+            Message::ToggleAntiDnsLeak,
+        ))
+        .child(toggle(
+            s,
+            "防 IP / IPv6 泄露",
+            "默认关 · 启用严格路由、阻断公网 IPv6 与 QUIC(UDP 443) 回落",
+            (I::ShieldCheckDuotone, I::ShieldCheckFill),
+            |a| a.anti_ip_leak,
+            Message::ToggleAntiIpLeak,
+        ))
         .child(theme);
     #[cfg(not(target_os = "android"))]
     let body = body.child(zoom);

@@ -30,6 +30,12 @@ pub struct RuntimeConfigOptions {
     pub direct_rules: Vec<String>,
     /// User-configured proxy-forced domains, IPs, or CIDRs prepended to `rules`.
     pub proxy_rules: Vec<String>,
+    /// Block STUN/TURN UDP to prevent WebRTC IP leaks.
+    pub anti_webrtc: bool,
+    /// Block external DoT(853) and force public DoH resolvers through proxy.
+    pub anti_dns_leak: bool,
+    /// Enable strict TUN route, block global IPv6 when IPv6 is off, and block QUIC(UDP 443).
+    pub anti_ip_leak: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -271,7 +277,15 @@ pub fn build_runtime_config(
         // GitHub-hosted .mrs/.yaml rulesets download reliably in China and cache across restarts.
         harden_rule_providers(&mut map, &primary_group);
 
-        // Prepend user-configured direct/proxy domains and IPs at the very top of `rules`.
+        // Prepend leak-prevention rules, then user-configured direct/proxy domains and IPs at the very top.
+        crate::global_rules::prepend_security_rules_to_mapping(
+            &mut map,
+            opts.anti_webrtc,
+            opts.anti_dns_leak,
+            opts.anti_ip_leak,
+            opts.ipv6,
+            &primary_group,
+        );
         crate::global_rules::prepend_user_rules_to_mapping(
             &mut map,
             &opts.direct_rules,
@@ -315,7 +329,7 @@ pub fn build_runtime_config(
     // Pure TUN Virtual NIC block (Mihomo v1.19.34 Windows defaults with full LAN/broadcast bypass)
     map.insert(
         Value::String("tun".into()),
-        build_tun_value(opts.tun_enable, opts.ipv6),
+        build_tun_value(opts.tun_enable, opts.ipv6, opts.anti_ip_leak),
     );
 
     let yaml = serde_yaml_ng::to_string(&Value::Mapping(map))
@@ -329,7 +343,7 @@ pub fn build_runtime_config(
     })
 }
 
-fn build_tun_value(enable: bool, _ipv6: bool) -> Value {
+fn build_tun_value(enable: bool, _ipv6: bool, strict_route: bool) -> Value {
     let mut tun = Mapping::new();
     tun.insert(Value::String("enable".into()), Value::Bool(enable));
     #[cfg(not(any(target_os = "macos", target_os = "android")))]
@@ -350,7 +364,7 @@ fn build_tun_value(enable: bool, _ipv6: bool) -> Value {
         Value::String("auto-detect-interface".into()),
         Value::Bool(!cfg!(target_os = "android")),
     );
-    tun.insert(Value::String("strict-route".into()), Value::Bool(false));
+    tun.insert(Value::String("strict-route".into()), Value::Bool(strict_route));
     tun.insert(
         Value::String("endpoint-independent-nat".into()),
         Value::Bool(true),

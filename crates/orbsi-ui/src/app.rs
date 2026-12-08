@@ -172,6 +172,9 @@ pub enum Message {
     CustomDnsInputChanged(String),
     AddCustomDns,
     RemoveCustomDns(String),
+    ToggleAntiWebrtc,
+    ToggleAntiDnsLeak,
+    ToggleAntiIpLeak,
     ToggleIpv6,
     AcceptDisclaimer,
     DeclineDisclaimer,
@@ -1517,6 +1520,33 @@ impl OrbsiApp {
             }
             Message::ToggleIpv6 => {
                 self.settings.ipv6 = !self.settings.ipv6;
+                self.save_settings_quiet();
+                if self.is_connected() {
+                    if let Some(raw) = self.active_raw_yaml.clone() {
+                        return self.start_connect(raw);
+                    }
+                }
+            }
+            Message::ToggleAntiWebrtc => {
+                self.settings.anti_webrtc = !self.settings.anti_webrtc;
+                self.save_settings_quiet();
+                if self.is_connected() {
+                    if let Some(raw) = self.active_raw_yaml.clone() {
+                        return self.start_connect(raw);
+                    }
+                }
+            }
+            Message::ToggleAntiDnsLeak => {
+                self.settings.anti_dns_leak = !self.settings.anti_dns_leak;
+                self.save_settings_quiet();
+                if self.is_connected() {
+                    if let Some(raw) = self.active_raw_yaml.clone() {
+                        return self.start_connect(raw);
+                    }
+                }
+            }
+            Message::ToggleAntiIpLeak => {
+                self.settings.anti_ip_leak = !self.settings.anti_ip_leak;
                 self.save_settings_quiet();
                 if self.is_connected() {
                     if let Some(raw) = self.active_raw_yaml.clone() {

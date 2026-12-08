@@ -89,6 +89,15 @@ pub struct AppSettings {
     /// Optional fallback auto-refresh interval in hours for URL subscriptions.
     #[serde(default)]
     pub auto_refresh_hours: Option<u64>,
+    /// Block STUN/TURN UDP traffic to prevent WebRTC IP leaks.
+    #[serde(default)]
+    pub anti_webrtc: bool,
+    /// Block external DoT(853) and force public DoH resolvers through proxy to prevent DNS leaks.
+    #[serde(default)]
+    pub anti_dns_leak: bool,
+    /// Enable strict TUN routing, block global IPv6 when IPv6 is off, and block QUIC(UDP 443) fallback.
+    #[serde(default)]
+    pub anti_ip_leak: bool,
     /// IPv6 is strictly OFF by default.
     #[serde(default)]
     pub ipv6: bool,
@@ -137,6 +146,9 @@ impl Default for AppSettings {
             direct_rules: Vec::new(),
             proxy_rules: Vec::new(),
             auto_refresh_hours: None,
+            anti_webrtc: false,
+            anti_dns_leak: false,
+            anti_ip_leak: false,
             ipv6: false,
             theme: ThemeMode::Light,
             mini_style: MiniStyle::Compact,
