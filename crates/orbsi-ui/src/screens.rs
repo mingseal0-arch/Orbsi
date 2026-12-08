@@ -251,7 +251,7 @@ fn settings_button(s: Style, c: Chrome, pane: Memo<ActivePane>) -> AnyElement {
     let ui = Ui::get();
     let p = s.pal;
     let pending = ui.observe(|a| a.has_unskipped_update());
-    let active = computed(move || pane.get() == ActivePane::Settings || c.tools.get());
+    let active = computed(move || pane.get() == ActivePane::Settings);
     let icon = svg(move || {
         (if active.get() { I::GearSixFill } else { I::GearSixDuotone }).image_source()
     })

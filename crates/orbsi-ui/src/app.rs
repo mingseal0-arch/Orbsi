@@ -29,7 +29,7 @@ use crate::format::infer_name_from_url;
 #[cfg(windows)]
 use crate::window_win;
 use nsh_core::prelude::{background, spawn};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tokio::sync::mpsc::UnboundedSender;
 pub const MAIN_WINDOW_TITLE: &str = "Orbsi";
 pub const MINI_WINDOW_TITLE: &str = "Orbsi · 网速";
