@@ -114,8 +114,9 @@ fn reveal(open: Signal<bool>, open_secs: f32, close_secs: f32) -> Signal<f32> {
     });
     fraction
 }
-const PANES: [ActivePane; 3] = [
+const PANES: [ActivePane; 4] = [
     ActivePane::Nodes,
+    ActivePane::Connections,
     ActivePane::Import,
     ActivePane::Settings,
 ];
@@ -123,6 +124,8 @@ fn pane_icon(p: ActivePane, selected: bool) -> I {
     match (p, selected) {
         (ActivePane::Nodes, true) => I::GlobeSimpleFill,
         (ActivePane::Nodes, false) => I::GlobeSimpleDuotone,
+        (ActivePane::Connections, true) => I::PlugsConnectedFill,
+        (ActivePane::Connections, false) => I::PlugsConnectedDuotone,
         (ActivePane::Import, true) => I::FoldersFill,
         (ActivePane::Import, false) => I::FoldersDuotone,
         (ActivePane::Settings, true) => I::SlidersHorizontalFill,
@@ -764,7 +767,8 @@ fn footer(
     let current = dynamic(move || {
         let page = pane.get();
         let navigate = c.navigate(match page {
-            ActivePane::Nodes => ActivePane::Import,
+            ActivePane::Nodes => ActivePane::Connections,
+            ActivePane::Connections => ActivePane::Import,
             ActivePane::Import => ActivePane::Settings,
             _ => ActivePane::Nodes,
         });
@@ -1385,6 +1389,7 @@ fn content_panes(
         .child(return_page(ActivePane::Nodes, panes::nodes))
         .child(return_page(ActivePane::Settings, panes::settings))
         .child(dynamic(move || match pane.get() {
+            ActivePane::Connections => Some(panes::connections(s)),
             ActivePane::Import => Some(panes::subscriptions(s)),
             ActivePane::About => Some(panes::about(s)),
             ActivePane::Nodes | ActivePane::Settings => None,

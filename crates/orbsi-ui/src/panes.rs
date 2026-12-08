@@ -564,12 +564,165 @@ fn node_list(s: Style, count: Memo<usize>) -> View {
         ))
         .child(list)
 }
+pub fn connections(s: Style) -> AnyElement {
+    let ui = Ui::get();
+    let p = s.pal;
+    let connected = ui.observe(|a| a.is_connected());
+    let conns = ui.observe(|a| a.connections.clone());
+    let query = ui.observe(|a| a.conn_query.clone());
+    let toolbar = s.row(6.).px(s.p(12.)).py(s.p(6.)).child(
+        s.field(
+            "筛选连接（域名 / IP / 规则）…",
+            query,
+            Message::ConnSearchChanged,
+            None,
+        ),
+    )
+    .child(when(
+        move || !query.get().is_empty(),
+        move || {
+            button()
+                .w(s.p(24.))
+                .accessibility_label("清除筛选")
+                .on_press(Ui::get().action(Message::ClearConnSearch))
+                .child(s.image(I::XCircleFill, 14., p.text_muted))
+        },
+    ))
+    .child(chip(
+        s,
+        "刷新",
+        Some(I::ArrowsClockwiseDuotone),
+        Message::RefreshConnections,
+        false,
+        true,
+    ))
+    .child(chip(
+        s,
+        "断开全部",
+        Some(I::TrashDuotone),
+        Message::CloseAllConnections,
+        false,
+        true,
+    ));
+    let body = dynamic(move || {
+        if !connected.get() {
+            return s
+                .card()
+                .px(s.p(12.))
+                .py(s.p(14.))
+                .items_center()
+                .child(s.text("开启 TUN 连接后即可查看实时连接", 12.5, p.text_muted, false))
+                .into_element();
+        }
+        let q = query.get().trim().to_ascii_lowercase();
+        let list: Vec<_> = conns
+            .get()
+            .into_iter()
+            .filter(|c| {
+                q.is_empty()
+                    || c.target.to_ascii_lowercase().contains(&q)
+                    || c.destination_ip.to_ascii_lowercase().contains(&q)
+                    || c.rule.to_ascii_lowercase().contains(&q)
+                    || c.chain.to_ascii_lowercase().contains(&q)
+            })
+            .collect();
+        if list.is_empty() {
+            return s
+                .card()
+                .px(s.p(12.))
+                .py(s.p(14.))
+                .items_center()
+                .child(s.text("暂无匹配的活跃连接", 12.5, p.text_muted, false))
+                .into_element();
+        }
+        let mut col = view().gap(s.p(5.));
+        for c in list {
+            let target = c.target.clone();
+            let id = c.id.clone();
+            let proto = if c.destination_port.is_empty() {
+                c.network.clone()
+            } else {
+                format!("{}:{}", c.network, c.destination_port)
+            };
+            let traffic = format!("↓ {}  ↑ {}", format_bytes(c.download), format_bytes(c.upload));
+            let meta = if c.chain.is_empty() {
+                c.rule.clone()
+            } else {
+                format!("{} · {}", c.rule, c.chain)
+            };
+            let row_card = s
+                .card()
+                .px(s.p(9.))
+                .py(s.p(6.))
+                .gap(s.p(4.))
+                .child(
+                    s.row(6.)
+                        .child(
+                            s.text(target.clone(), 12.5, p.text_primary, true)
+                                .flex_1()
+                                .number_of_lines(1),
+                        )
+                        .child(s.text(proto, 11., p.text_muted, false))
+                        .child(s.text(traffic, 11., p.text_secondary, false)),
+                )
+                .child(
+                    s.row(5.)
+                        .child(
+                            s.text(meta, 11., p.text_muted, false)
+                                .flex_1()
+                                .number_of_lines(1),
+                        )
+                        .child(chip(
+                            s,
+                            "直连",
+                            None,
+                            Message::AddDirectRuleValue(target.clone()),
+                            false,
+                            !target.is_empty(),
+                        ))
+                        .child(chip(
+                            s,
+                            "代理",
+                            None,
+                            Message::AddProxyRuleValue(target),
+                            false,
+                            !c.target.is_empty(),
+                        ))
+                        .child(
+                            button()
+                                .w(s.p(20.))
+                                .h(s.p(20.))
+                                .items_center()
+                                .justify_center()
+                                .accessibility_label("断开此连接")
+                                .on_press(Ui::get().action(Message::CloseConnection(id)))
+                                .child(s.image(I::XCircleFill, 13., p.text_muted)),
+                        ),
+                );
+            col = col.child(row_card);
+        }
+        col.into_element()
+    });
+    view()
+        .flex_1()
+        .min_h(px(0.))
+        .child(header(s, "实时连接监控"))
+        .child(toolbar)
+        .child(
+            scroll()
+                .flex_1()
+                .child(view().px(s.p(12.)).pb(s.p(10.)).gap(s.p(6.)).child(banner(s, false)).child(body)),
+        )
+        .into_element()
+}
+
 pub fn subscriptions(s: Style) -> AnyElement {
     let ui = Ui::get();
     let p = s.pal;
     let draft = ui.observe(|a| a.url_draft.clone());
     let busy = ui.observe(|a| a.importing_busy);
     let profiles = ui.observe(|a| (a.profiles.clone(), a.settings.active_profile_id.clone()));
+    let refresh_hours = ui.observe(|a| a.settings.auto_refresh_hours);
     let url = s
         .card()
         .px(s.p(9.))
@@ -585,15 +738,25 @@ pub fn subscriptions(s: Style) -> AnyElement {
                     Some(Message::SubmitUrlImport),
                 ))
                 .child(dynamic(move || {
-                    s.action(
-                        if busy.get() { "导入中" } else { "导入" },
-                        None,
-                        Message::SubmitUrlImport,
-                        30.,
-                        14.,
-                        true,
-                        !busy.get(),
-                    )
+                    s.row(5.)
+                        .child(s.action(
+                            if busy.get() { "导入中" } else { "导入" },
+                            None,
+                            Message::SubmitUrlImport,
+                            30.,
+                            14.,
+                            true,
+                            !busy.get(),
+                        ))
+                        .child(s.action(
+                            "剪贴板",
+                            None,
+                            Message::ImportFromClipboard,
+                            30.,
+                            10.,
+                            false,
+                            !busy.get(),
+                        ))
                 })),
         );
     let local = s
@@ -706,6 +869,52 @@ pub fn subscriptions(s: Style) -> AnyElement {
         }
         col
     });
+    let auto_refresh = {
+        let seg = move |label: &str, hours: Option<u64>, active: bool| {
+            button()
+                .h(s.p(23.))
+                .px(s.p(7.))
+                .items_center()
+                .justify_center()
+                .rounded(s.p(5.))
+                .border(s.p(1.))
+                .border_color(if active { p.accent } else { p.border })
+                .bg(if active { p.seg_active_bg } else { p.surface_card })
+                .accessibility_label(label.to_owned())
+                .on_press(Ui::get().action(Message::SetAutoRefreshHours(hours)))
+                .child(s.text(
+                    label,
+                    11.5,
+                    if active { p.seg_active_text } else { p.text_secondary },
+                    active,
+                ))
+        };
+        s.card()
+            .px(s.p(9.))
+            .py(s.p(7.))
+            .gap(s.p(5.))
+            .child(
+                s.row(6.)
+                    .child(heading(s, I::ArrowsClockwiseDuotone, "订阅定时自动刷新"))
+                    .child(spacer())
+                    .child(chip(
+                        s,
+                        "立即刷新全部",
+                        None,
+                        Message::RefreshAllUrlProfiles,
+                        false,
+                        true,
+                    )),
+            )
+            .child(dynamic(move || {
+                let cur = refresh_hours.get();
+                s.row(5.)
+                    .child(seg("跟随订阅", None, cur.is_none()))
+                    .child(seg("6 小时", Some(6), cur == Some(6)))
+                    .child(seg("12 小时", Some(12), cur == Some(12)))
+                    .child(seg("关闭", Some(0), cur == Some(0)))
+            }))
+    };
     view()
         .flex_1()
         .min_h(px(0.))
@@ -719,6 +928,7 @@ pub fn subscriptions(s: Style) -> AnyElement {
                     .child(banner(s, false))
                     .child(url)
                     .child(local)
+                    .child(auto_refresh)
                     .child(saved),
             ),
         )
@@ -818,6 +1028,7 @@ pub fn settings(s: Style) -> AnyElement {
     let override_dns = ui.observe(|a| a.settings.override_dns);
     let direct_draft = ui.observe(|a| a.direct_rule_draft.clone());
     let direct_rules = ui.observe(|a| a.settings.direct_rules.clone());
+    let proxy_rules = ui.observe(|a| a.settings.proxy_rules.clone());
     let dns_draft = ui.observe(|a| a.custom_dns_draft.clone());
     let custom_dns = ui.observe(|a| a.settings.custom_dns.clone());
     #[cfg(not(target_os = "android"))]
@@ -876,12 +1087,13 @@ pub fn settings(s: Style) -> AnyElement {
     );
     let direct_section = {
         let chips = dynamic(move || {
-            let items = direct_rules.get();
-            if items.is_empty() {
+            let direct_items = direct_rules.get();
+            let proxy_items = proxy_rules.get();
+            if direct_items.is_empty() && proxy_items.is_empty() {
                 return None;
             }
             let mut row = s.row(5.).flex_wrap();
-            for item in items {
+            for item in direct_items {
                 let rm = item.clone();
                 row = row.child(
                     view()
@@ -904,6 +1116,33 @@ pub fn settings(s: Style) -> AnyElement {
                                 .justify_center()
                                 .accessibility_label(format!("移除 {item}"))
                                 .on_press(Ui::get().action(Message::RemoveDirectRule(rm)))
+                                .child(s.image(I::XCircleFill, 12., p.text_muted)),
+                        ),
+                );
+            }
+            for item in proxy_items {
+                let rm = item.clone();
+                row = row.child(
+                    view()
+                        .h(s.p(22.))
+                        .pl(s.p(7.))
+                        .pr(s.p(4.))
+                        .flex_row()
+                        .items_center()
+                        .gap(s.p(4.))
+                        .rounded(s.p(5.))
+                        .border(s.p(1.))
+                        .border_color(p.accent)
+                        .bg(p.input_bg)
+                        .child(s.text(format!("代理 · {item}"), 11.5, p.accent, false).number_of_lines(1))
+                        .child(
+                            button()
+                                .w(s.p(16.))
+                                .h(s.p(16.))
+                                .items_center()
+                                .justify_center()
+                                .accessibility_label(format!("移除 {item}"))
+                                .on_press(Ui::get().action(Message::RemoveProxyRule(rm)))
                                 .child(s.image(I::XCircleFill, 12., p.text_muted)),
                         ),
                 );

@@ -83,6 +83,12 @@ pub struct AppSettings {
     /// User-configured direct-connect domains, IPs, or CIDRs prepended to runtime `rules`.
     #[serde(default)]
     pub direct_rules: Vec<String>,
+    /// User-configured proxy-forced domains, IPs, or CIDRs prepended to runtime `rules`.
+    #[serde(default)]
+    pub proxy_rules: Vec<String>,
+    /// Optional fallback auto-refresh interval in hours for URL subscriptions.
+    #[serde(default)]
+    pub auto_refresh_hours: Option<u64>,
     /// IPv6 is strictly OFF by default.
     #[serde(default)]
     pub ipv6: bool,
@@ -129,6 +135,8 @@ impl Default for AppSettings {
             override_dns: false,
             custom_dns: Vec::new(),
             direct_rules: Vec::new(),
+            proxy_rules: Vec::new(),
+            auto_refresh_hours: None,
             ipv6: false,
             theme: ThemeMode::Light,
             mini_style: MiniStyle::Compact,

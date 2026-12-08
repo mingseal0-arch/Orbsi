@@ -28,6 +28,8 @@ pub struct RuntimeConfigOptions {
     pub custom_dns: Vec<String>,
     /// User-configured direct-connect domains, IPs, or CIDRs prepended to `rules`.
     pub direct_rules: Vec<String>,
+    /// User-configured proxy-forced domains, IPs, or CIDRs prepended to `rules`.
+    pub proxy_rules: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -269,8 +271,13 @@ pub fn build_runtime_config(
         // GitHub-hosted .mrs/.yaml rulesets download reliably in China and cache across restarts.
         harden_rule_providers(&mut map, &primary_group);
 
-        // Prepend user-configured direct-connect domains/IPs at the very top of `rules`.
-        crate::global_rules::prepend_direct_rules_to_mapping(&mut map, &opts.direct_rules);
+        // Prepend user-configured direct/proxy domains and IPs at the very top of `rules`.
+        crate::global_rules::prepend_user_rules_to_mapping(
+            &mut map,
+            &opts.direct_rules,
+            &opts.proxy_rules,
+            &primary_group,
+        );
 
         // Only enable Windows socket-table process inspection if rules actually match PROCESS-*.
         let has_proc_rules = rules_use_process_matching(&map);

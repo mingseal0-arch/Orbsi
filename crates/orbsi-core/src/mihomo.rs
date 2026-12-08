@@ -67,15 +67,51 @@ struct MihomoTrafficResp {
     down: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveConnection {
+    pub id: String,
+    pub target: String,
+    pub host: String,
+    pub destination_ip: String,
+    pub destination_port: String,
+    pub network: String,
+    pub rule: String,
+    pub chain: String,
+    pub upload: u64,
+    pub download: u64,
+}
+
 #[derive(Debug, Deserialize)]
 struct MihomoConnectionsResp {
     connections: Option<Vec<MihomoConnItem>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct MihomoConnMetadata {
+    #[serde(default)]
+    host: String,
+    #[serde(default, rename = "destinationIP")]
+    destination_ip: String,
+    #[serde(default, rename = "destinationPort")]
+    destination_port: String,
+    #[serde(default)]
+    network: String,
 }
 
 #[derive(Debug, Deserialize)]
 struct MihomoConnItem {
     id: String,
     chains: Option<Vec<String>>,
+    #[serde(default)]
+    metadata: MihomoConnMetadata,
+    #[serde(default)]
+    rule: String,
+    #[serde(default, rename = "rulePayload")]
+    rule_payload: String,
+    #[serde(default)]
+    upload: u64,
+    #[serde(default)]
+    download: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -339,6 +375,7 @@ impl ProxyEngine {
                 global_rules_yaml,
                 custom_dns: settings.custom_dns.clone(),
                 direct_rules: settings.direct_rules.clone(),
+                proxy_rules: settings.proxy_rules.clone(),
             },
         )?;
 
@@ -686,6 +723,7 @@ impl ProxyEngine {
                 .then(|| self.paths.load_global_rules_yaml()).transpose()?,
             custom_dns: settings.custom_dns.clone(),
             direct_rules: settings.direct_rules.clone(),
+            proxy_rules: settings.proxy_rules.clone(),
         })?;
         let url = format!("http://{}/configs?force=false", session.controller_addr);
         if !self.operation_is_current(operation) { return Err("连接已更换".into()); }
@@ -758,6 +796,80 @@ impl ProxyEngine {
             .bearer_auth(&sess.controller_secret)
             .json(&serde_json::json!({ "name": node_name }))
             .timeout(Duration::from_millis(1200))
+            .send()
+            .await;
+        Ok(())
+    }
+
+    /// Lists active connections from Mihomo controller on demand (capped at 120 newest entries).
+    pub async fn list_connections(&self) -> Result<Vec<ActiveConnection>, String> {
+        let sess = self.active_session().await.ok_or("未连接")?;
+        let url = format!("http://{}/connections", sess.controller_addr);
+        let resp = self
+            .http
+            .get(url)
+            .bearer_auth(&sess.controller_secret)
+            .timeout(Duration::from_millis(800))
+            .send()
+            .await
+            .map_err(|e| format!("读取连接列表失败: {e}"))?;
+        let body: MihomoConnectionsResp = resp
+            .json()
+            .await
+            .map_err(|e| format!("解析连接列表失败: {e}"))?;
+        let mut items: Vec<ActiveConnection> = body
+            .connections
+            .unwrap_or_default()
+            .into_iter()
+            .map(|c| {
+                let host = c.metadata.host.trim().to_string();
+                let ip = c.metadata.destination_ip.trim().to_string();
+                let target = if !host.is_empty() { host.clone() } else { ip.clone() };
+                let chain = c
+                    .chains
+                    .unwrap_or_default()
+                    .into_iter()
+                    .rev()
+                    .collect::<Vec<_>>()
+                    .join(" → ");
+                let rule = if c.rule_payload.is_empty() {
+                    c.rule
+                } else {
+                    format!("{}({})", c.rule, c.rule_payload)
+                };
+                ActiveConnection {
+                    id: c.id,
+                    target,
+                    host,
+                    destination_ip: ip,
+                    destination_port: c.metadata.destination_port,
+                    network: c.metadata.network.to_ascii_uppercase(),
+                    rule,
+                    chain,
+                    upload: c.upload,
+                    download: c.download,
+                }
+            })
+            .collect();
+        items.sort_by(|a, b| (b.download + b.upload).cmp(&(a.download + a.upload)));
+        items.truncate(120);
+        Ok(items)
+    }
+
+    pub async fn close_connection(&self, id: &str) -> Result<(), String> {
+        let sess = self.active_session().await.ok_or("未连接")?;
+        close_connections(&self.http, &sess.controller_addr, &sess.controller_secret, vec![id.to_string()]).await;
+        Ok(())
+    }
+
+    pub async fn close_all_connections(&self) -> Result<(), String> {
+        let sess = self.active_session().await.ok_or("未连接")?;
+        let url = format!("http://{}/connections", sess.controller_addr);
+        let _ = self
+            .http
+            .delete(url)
+            .bearer_auth(&sess.controller_secret)
+            .timeout(Duration::from_millis(800))
             .send()
             .await;
         Ok(())

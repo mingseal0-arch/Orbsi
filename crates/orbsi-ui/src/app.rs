@@ -38,6 +38,7 @@ pub const SITE_URL: &str = "https://github.com/LingCore/Orbsi";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActivePane {
     Nodes,
+    Connections,
     Import,
     Settings,
     About,
@@ -47,6 +48,7 @@ impl ActivePane {
     pub fn label_zh(self) -> &'static str {
         match self {
             Self::Nodes => "节点",
+            Self::Connections => "连接",
             Self::Import => "订阅",
             Self::Settings => "设置",
             Self::About => "关于",
@@ -153,7 +155,19 @@ pub enum Message {
     ResetGlobalRulesFile,
     DirectRuleInputChanged(String),
     AddDirectRule,
+    AddDirectRuleValue(String),
     RemoveDirectRule(String),
+    AddProxyRuleValue(String),
+    RemoveProxyRule(String),
+    ConnSearchChanged(String),
+    ClearConnSearch,
+    RefreshConnections,
+    ConnectionsLoaded(u64, Result<Vec<orbsi_core::mihomo::ActiveConnection>, String>),
+    CloseConnection(String),
+    CloseAllConnections,
+    SetAutoRefreshHours(Option<u64>),
+    RefreshAllUrlProfiles,
+    ImportFromClipboard,
     ToggleOverrideDns,
     CustomDnsInputChanged(String),
     AddCustomDns,
@@ -303,6 +317,9 @@ pub struct OrbsiApp {
     pub(super) direct_rule_draft: String,
     pub(super) custom_dns_draft: String,
     pub(super) node_query: String,
+    pub(super) connections: Vec<orbsi_core::mihomo::ActiveConnection>,
+    pub(super) conn_query: String,
+    connections_in_flight: bool,
     pub(super) sort_by_delay: bool,
     pub(super) speed_down_bps: u64,
     pub(super) speed_up_bps: u64,
@@ -391,6 +408,9 @@ impl OrbsiApp {
             direct_rule_draft: String::new(),
             custom_dns_draft: String::new(),
             node_query: String::new(),
+            connections: Vec::new(),
+            conn_query: String::new(),
+            connections_in_flight: false,
             sort_by_delay: false,
             speed_down_bps: 0,
             speed_up_bps: 0,
@@ -630,6 +650,13 @@ impl OrbsiApp {
                             .map(|core| format!("Mihomo {}", core.version))
                             .unwrap_or_else(|| "内核未就绪".into())
                     }, Message::CoreLabelReady);
+                }
+                if pane == ActivePane::Connections {
+                    if self.is_connected() {
+                        self.refresh_connections();
+                    } else {
+                        self.connections.clear();
+                    }
                 }
                 if pane == ActivePane::Settings {
                     self.helper_state = query_helper_state();
@@ -1329,31 +1356,21 @@ impl OrbsiApp {
                 self.direct_rule_draft = v;
             }
             Message::AddDirectRule => {
-                match orbsi_core::global_rules::normalize_direct_entry(&self.direct_rule_draft) {
-                    Ok(entry) => {
-                        if self.settings.direct_rules.contains(&entry) {
-                            self.direct_rule_draft.clear();
-                            self.banner_msg = Some((false, "该直连地址已存在".into()));
-                        } else {
-                            self.settings.direct_rules.push(entry);
-                            self.save_settings_quiet();
-                            self.direct_rule_draft.clear();
-                            self.banner_msg = Some((
-                                false,
-                                if self.is_connected() {
-                                    "已添加直连地址，正在重新应用…".into()
-                                } else {
-                                    "已添加直连地址".into()
-                                },
-                            ));
-                            if self.is_connected() {
-                                if let Some(raw) = self.active_raw_yaml.clone() {
-                                    return self.start_connect(raw);
-                                }
-                            }
+                let raw = self.direct_rule_draft.clone();
+                if self.add_user_rule(&raw, false) {
+                    self.direct_rule_draft.clear();
+                    if self.is_connected() {
+                        if let Some(raw_yaml) = self.active_raw_yaml.clone() {
+                            return self.start_connect(raw_yaml);
                         }
                     }
-                    Err(e) => self.banner_msg = Some((true, e)),
+                }
+            }
+            Message::AddDirectRuleValue(raw) => {
+                if self.add_user_rule(&raw, false) && self.is_connected() {
+                    if let Some(raw_yaml) = self.active_raw_yaml.clone() {
+                        return self.start_connect(raw_yaml);
+                    }
                 }
             }
             Message::RemoveDirectRule(entry) => {
@@ -1363,6 +1380,99 @@ impl OrbsiApp {
                     if let Some(raw) = self.active_raw_yaml.clone() {
                         return self.start_connect(raw);
                     }
+                }
+            }
+            Message::AddProxyRuleValue(raw) => {
+                if self.add_user_rule(&raw, true) && self.is_connected() {
+                    if let Some(raw_yaml) = self.active_raw_yaml.clone() {
+                        return self.start_connect(raw_yaml);
+                    }
+                }
+            }
+            Message::RemoveProxyRule(entry) => {
+                self.settings.proxy_rules.retain(|x| x != &entry);
+                self.save_settings_quiet();
+                if self.is_connected() {
+                    if let Some(raw) = self.active_raw_yaml.clone() {
+                        return self.start_connect(raw);
+                    }
+                }
+            }
+            Message::ConnSearchChanged(q) => {
+                self.conn_query = q;
+            }
+            Message::ClearConnSearch => {
+                self.conn_query.clear();
+            }
+            Message::RefreshConnections => {
+                if self.is_connected() {
+                    self.refresh_connections();
+                } else {
+                    self.connections.clear();
+                }
+            }
+            Message::ConnectionsLoaded(generation, result) => {
+                self.connections_in_flight = false;
+                if generation != self.connect_gen || !self.is_connected() {
+                    self.connections.clear();
+                    return;
+                }
+                if let Ok(items) = result {
+                    self.connections = items;
+                }
+            }
+            Message::CloseConnection(id) => {
+                let engine = self.engine.clone();
+                self.connections.retain(|c| c.id != id);
+                self.perform(async move {
+                    let _ = engine.close_connection(&id).await;
+                }, |()| Message::RefreshConnections);
+            }
+            Message::CloseAllConnections => {
+                let engine = self.engine.clone();
+                self.connections.clear();
+                self.perform(async move {
+                    let _ = engine.close_all_connections().await;
+                }, |()| Message::RefreshConnections);
+            }
+            Message::SetAutoRefreshHours(hours) => {
+                self.settings.auto_refresh_hours = hours;
+                self.save_settings_quiet();
+            }
+            Message::RefreshAllUrlProfiles => {
+                let url_profiles: Vec<(String, String)> = self
+                    .profiles
+                    .iter()
+                    .filter_map(|p| match &p.source {
+                        ProfileSource::Url { url } => Some((p.id.clone(), url.clone())),
+                        _ => None,
+                    })
+                    .collect();
+                if url_profiles.is_empty() {
+                    self.banner_msg = Some((false, "暂无可刷新的订阅链接".into()));
+                } else {
+                    for (id, url) in url_profiles {
+                        self.update(Message::RefreshUrlProfile(id, url));
+                    }
+                }
+            }
+            Message::ImportFromClipboard => {
+                #[cfg(windows)]
+                match window_win::read_clipboard_text() {
+                    Ok(text) => {
+                        let trimmed = text.trim().to_string();
+                        if trimmed.is_empty() {
+                            self.banner_msg = Some((true, "剪贴板为空".into()));
+                        } else {
+                            self.url_draft = trimmed;
+                            return self.update(Message::SubmitUrlImport);
+                        }
+                    }
+                    Err(e) => self.banner_msg = Some((true, e)),
+                }
+                #[cfg(not(windows))]
+                {
+                    self.banner_msg = Some((true, "当前平台暂不支持一键读取剪贴板，请直接粘贴".into()));
                 }
             }
             Message::CustomDnsInputChanged(v) => {
@@ -1751,6 +1861,9 @@ impl OrbsiApp {
                 if !self.is_connected() || self.traffic_pending {
                     return;
                 }
+                if self.pane == ActivePane::Connections && self.visible {
+                    self.refresh_connections();
+                }
                 self.traffic_pending = true;
                 let generation = self.connect_gen;
                 let engine = self.engine.clone();
@@ -1926,7 +2039,52 @@ impl OrbsiApp {
     pub(super) fn next_refresh(&self) -> Option<Refresh> {
         if self.refresh_in_flight || self.refresh_busy() { return None; }
         profile_work::earliest_refresh(&self.profiles, self.settings.active_profile_id.as_deref(),
-            self.providers_due, &self.subscription_retry)
+            self.providers_due, &self.subscription_retry, self.settings.auto_refresh_hours)
+    }
+
+    fn refresh_connections(&mut self) {
+        if self.connections_in_flight || !self.is_connected() {
+            return;
+        }
+        self.connections_in_flight = true;
+        let generation = self.connect_gen;
+        let engine = self.engine.clone();
+        self.perform(
+            async move { engine.list_connections().await },
+            move |res| Message::ConnectionsLoaded(generation, res),
+        );
+    }
+
+    fn add_user_rule(&mut self, raw: &str, to_proxy: bool) -> bool {
+        match orbsi_core::global_rules::normalize_direct_entry(raw) {
+            Ok(entry) => {
+                let (target_list, other_list, label) = if to_proxy {
+                    (&mut self.settings.proxy_rules, &mut self.settings.direct_rules, "代理")
+                } else {
+                    (&mut self.settings.direct_rules, &mut self.settings.proxy_rules, "直连")
+                };
+                other_list.retain(|x| x != &entry);
+                if target_list.contains(&entry) {
+                    self.banner_msg = Some((false, format!("该{label}地址已存在")));
+                    return false;
+                }
+                target_list.push(entry);
+                self.save_settings_quiet();
+                self.banner_msg = Some((
+                    false,
+                    if self.is_connected() {
+                        format!("已加入{label}规则，正在重新应用…")
+                    } else {
+                        format!("已加入{label}规则")
+                    },
+                ));
+                true
+            }
+            Err(e) => {
+                self.banner_msg = Some((true, e));
+                false
+            }
+        }
     }
 
     fn start_scheduled_refresh(&mut self, task: Refresh) {

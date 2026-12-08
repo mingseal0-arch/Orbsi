@@ -439,13 +439,14 @@ fn install_tray(ui: &Ui) {
             a.settings.disclaimer_accepted,
             a.settings.mode,
             a.active_node().map(|n| n.name.clone()),
+            a.nodes.iter().take(30).map(|n| n.name.clone()).collect::<Vec<_>>(),
         )
     });
     let ui = ui.clone();
     let on = ImageSrc::rgba(32, 32, include_bytes!("../../../assets/tray-on-32.rgba"));
     let off = ImageSrc::rgba(32, 32, include_bytes!("../../../assets/tray-off-32.rgba"));
     effect(move || {
-        let (connected, accepted, mode, node) = state.get();
+        let (connected, accepted, mode, node, nodes) = state.get();
         let toggle = if connected {
             "断开 TUN 连接"
         } else {
@@ -458,6 +459,19 @@ fn install_tray(ui: &Ui) {
                 .on_select(ui.action(Message::ToggleConnect)),
             MenuItem::separator(),
         ];
+        if !nodes.is_empty() {
+            let node_items: Vec<_> = nodes
+                .iter()
+                .map(|name| {
+                    MenuItem::new(name.clone())
+                        .disabled(!accepted)
+                        .checked(node.as_deref() == Some(name.as_str()))
+                        .on_select(ui.action(Message::SelectNode(name.clone())))
+                })
+                .collect();
+            items.push(MenuItem::submenu("切换节点", node_items));
+            items.push(MenuItem::separator());
+        }
         for m in [ProxyMode::Rule, ProxyMode::Global, ProxyMode::Direct] {
             items.push(
                 MenuItem::new(m.label_zh())

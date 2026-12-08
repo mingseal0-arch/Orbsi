@@ -177,13 +177,19 @@ pub fn earliest_refresh(
     active: Option<&str>,
     providers_due: Option<u64>,
     retry: &HashMap<String, u64>,
+    auto_refresh_hours: Option<u64>,
 ) -> Option<Refresh> {
     let url = profiles
         .iter()
         .filter_map(|p| {
-            let deadline = p
-                .subscription_due()?
-                .max(retry.get(&p.id).copied().unwrap_or(0));
+            let due = match auto_refresh_hours {
+                Some(0) => None,
+                Some(hours) if matches!(p.source, orbsi_core::config::ProfileSource::Url { .. }) => {
+                    Some(p.updated_at_secs.saturating_add(hours * 3600))
+                }
+                _ => p.subscription_due(),
+            }?;
+            let deadline = due.max(retry.get(&p.id).copied().unwrap_or(0));
             Some((deadline, &p.id))
         })
         .min_by_key(|(deadline, _)| *deadline);

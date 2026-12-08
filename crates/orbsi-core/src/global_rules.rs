@@ -476,48 +476,68 @@ pub fn normalize_direct_entry(raw: &str) -> Result<String, String> {
     Ok(domain)
 }
 
-/// Converts a normalized direct entry into a Mihomo rule string.
-pub fn direct_entry_to_mihomo_rule(entry: &str) -> Option<String> {
+/// Converts a normalized domain, IP, or CIDR entry into a Mihomo rule with the given target.
+pub fn entry_to_mihomo_rule(entry: &str, target: &str) -> Option<String> {
     let trimmed = entry.trim();
     if trimmed.is_empty() {
         return None;
     }
     if let Ok(ip) = trimmed.parse::<std::net::IpAddr>() {
         return Some(match ip {
-            std::net::IpAddr::V4(v4) => format!("IP-CIDR,{v4}/32,DIRECT,no-resolve"),
-            std::net::IpAddr::V6(v6) => format!("IP-CIDR6,{v6}/128,DIRECT,no-resolve"),
+            std::net::IpAddr::V4(v4) => format!("IP-CIDR,{v4}/32,{target},no-resolve"),
+            std::net::IpAddr::V6(v6) => format!("IP-CIDR6,{v6}/128,{target},no-resolve"),
         });
     }
     if let Some((ip_part, prefix_part)) = trimmed.split_once('/') {
         if let (Ok(ip), Ok(prefix)) = (ip_part.parse::<std::net::IpAddr>(), prefix_part.parse::<u8>()) {
             return Some(match ip {
-                std::net::IpAddr::V4(v4) => format!("IP-CIDR,{v4}/{prefix},DIRECT,no-resolve"),
-                std::net::IpAddr::V6(v6) => format!("IP-CIDR6,{v6}/{prefix},DIRECT,no-resolve"),
+                std::net::IpAddr::V4(v4) => format!("IP-CIDR,{v4}/{prefix},{target},no-resolve"),
+                std::net::IpAddr::V6(v6) => format!("IP-CIDR6,{v6}/{prefix},{target},no-resolve"),
             });
         }
     }
-    Some(format!("DOMAIN-SUFFIX,{trimmed},DIRECT"))
+    Some(format!("DOMAIN-SUFFIX,{trimmed},{target}"))
+}
+
+/// Converts a normalized direct entry into a Mihomo `DIRECT` rule string.
+pub fn direct_entry_to_mihomo_rule(entry: &str) -> Option<String> {
+    entry_to_mihomo_rule(entry, "DIRECT")
 }
 
 /// Prepends user direct-connect entries to `map["rules"]` so they match before proxy/reject rules.
 pub fn prepend_direct_rules_to_mapping(map: &mut Mapping, entries: &[String]) {
-    if entries.is_empty() {
+    prepend_user_rules_to_mapping(map, entries, &[], "PROXY");
+}
+
+/// Prepends user direct and proxy-forced entries to `map["rules"]`.
+pub fn prepend_user_rules_to_mapping(
+    map: &mut Mapping,
+    direct_entries: &[String],
+    proxy_entries: &[String],
+    primary_group: &str,
+) {
+    if direct_entries.is_empty() && proxy_entries.is_empty() {
         return;
     }
-    let mut direct_values: Vec<Value> = entries
+    let mut user_values: Vec<Value> = direct_entries
         .iter()
-        .filter_map(|e| direct_entry_to_mihomo_rule(e))
+        .filter_map(|e| entry_to_mihomo_rule(e, "DIRECT"))
+        .chain(
+            proxy_entries
+                .iter()
+                .filter_map(|e| entry_to_mihomo_rule(e, primary_group)),
+        )
         .map(Value::String)
         .collect();
-    if direct_values.is_empty() {
+    if user_values.is_empty() {
         return;
     }
     let rules_key = Value::String("rules".into());
     if let Some(existing) = map.get_mut(&rules_key).and_then(|v| v.as_sequence_mut()) {
-        direct_values.append(existing);
-        *existing = direct_values;
+        user_values.append(existing);
+        *existing = user_values;
     } else {
-        map.insert(rules_key, Value::Sequence(direct_values));
+        map.insert(rules_key, Value::Sequence(user_values));
     }
 }
 
