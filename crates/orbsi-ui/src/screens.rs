@@ -331,32 +331,6 @@ fn titlebar(s: Style, c: Chrome, pane: Memo<ActivePane>) -> View {
     let connected = ui.observe(|a| a.is_connected());
     let p = s.pal;
     let gear = settings_button(s, c, pane);
-    let tools = s
-        .row(2.)
-        .absolute()
-        .right(s.p(108.))
-        .top(s.p(6.5))
-        .h(s.p(34.))
-        .bg(p.titlebar_bg)
-        .rounded(s.p(7.))
-        .border(s.p(1.))
-        .border_color(move || {
-            if c.tools.get() {
-                p.border
-            } else {
-                p.titlebar_bg
-            }
-        })
-        .on_mouse_enter(move |_: &nsh_core::MouseEvent| c.tools_hover(true))
-        .on_mouse_leave(move |_: &nsh_core::MouseEvent| c.tools_hover(false))
-        .child(
-            view()
-                .w(move || s.p((114. * c.tools_reveal.get()).round()))
-                .h(s.p(32.))
-                .overflow_hidden()
-                .relative(),
-        )
-        .child(gear);
     view()
         .relative()
         .h(s.p(MAIN_TITLE_HEIGHT))
@@ -387,7 +361,7 @@ fn titlebar(s: Style, c: Chrome, pane: Memo<ActivePane>) -> View {
                         )
                         .child(s.text("Orbsi", 18., p.text_primary, true)),
                 )
-                .child(view().w(s.p(34.)))
+                .child(gear)
                 .child(s.icon_button(
                     I::PictureInPictureDuotone,
                     "悬浮网速条",
@@ -410,7 +384,6 @@ fn titlebar(s: Style, c: Chrome, pane: Memo<ActivePane>) -> View {
                     ui.action(Message::CloseWindow),
                 )),
         )
-        .child(tools)
 }
 
 fn hero(s: Style, globe_ref: Option<nsh_core::element::ElementRef>, side: bool) -> View {
