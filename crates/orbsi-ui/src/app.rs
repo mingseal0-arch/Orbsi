@@ -36,6 +36,13 @@ pub const MINI_WINDOW_TITLE: &str = "Orbsi · 网速";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const SITE_URL: &str = "https://github.com/LingCore/Orbsi";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DnsKind {
+    Local,
+    Direct,
+    Overseas,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActivePane {
     Nodes,
     Connections,
@@ -169,9 +176,11 @@ pub enum Message {
     RefreshAllUrlProfiles,
     ImportFromClipboard,
     ToggleOverrideDns,
-    CustomDnsInputChanged(String),
-    AddCustomDns,
-    RemoveCustomDns(String),
+    LocalDnsInputChanged(String),
+    DirectDnsInputChanged(String),
+    OverseasDnsInputChanged(String),
+    AddDnsEntry(DnsKind),
+    RemoveDnsEntry(DnsKind, String),
     ToggleAntiWebrtc,
     ToggleAntiDnsLeak,
     ToggleAntiIpLeak,
@@ -318,7 +327,9 @@ pub struct OrbsiApp {
     pub(super) banner_msg: Option<(bool, String)>,
     pub(super) url_draft: String,
     pub(super) direct_rule_draft: String,
-    pub(super) custom_dns_draft: String,
+    pub(super) local_dns_draft: String,
+    pub(super) direct_dns_draft: String,
+    pub(super) overseas_dns_draft: String,
     pub(super) node_query: String,
     pub(super) connections: Vec<orbsi_core::mihomo::ActiveConnection>,
     pub(super) conn_query: String,
@@ -409,7 +420,9 @@ impl OrbsiApp {
             banner_msg: startup_banner,
             url_draft: String::new(),
             direct_rule_draft: String::new(),
-            custom_dns_draft: String::new(),
+            local_dns_draft: String::new(),
+            direct_dns_draft: String::new(),
+            overseas_dns_draft: String::new(),
             node_query: String::new(),
             connections: Vec::new(),
             conn_query: String::new(),
@@ -1466,25 +1479,57 @@ impl OrbsiApp {
                     self.banner_msg = Some((true, "当前平台暂不支持一键读取剪贴板，请直接粘贴".into()));
                 }
             }
-            Message::CustomDnsInputChanged(v) => {
-                self.custom_dns_draft = v;
+            Message::LocalDnsInputChanged(v) => {
+                self.local_dns_draft = v;
             }
-            Message::AddCustomDns => {
-                match orbsi_core::global_rules::normalize_dns_entry(&self.custom_dns_draft) {
+            Message::DirectDnsInputChanged(v) => {
+                self.direct_dns_draft = v;
+            }
+            Message::OverseasDnsInputChanged(v) => {
+                self.overseas_dns_draft = v;
+            }
+            Message::AddDnsEntry(kind) => {
+                let (draft, norm) = match kind {
+                    DnsKind::Local => (
+                        self.local_dns_draft.clone(),
+                        orbsi_core::global_rules::normalize_local_dns_entry(&self.local_dns_draft),
+                    ),
+                    DnsKind::Direct => (
+                        self.direct_dns_draft.clone(),
+                        orbsi_core::global_rules::normalize_dns_entry(&self.direct_dns_draft),
+                    ),
+                    DnsKind::Overseas => (
+                        self.overseas_dns_draft.clone(),
+                        orbsi_core::global_rules::normalize_dns_entry(&self.overseas_dns_draft),
+                    ),
+                };
+                let _ = draft;
+                match norm {
                     Ok(entry) => {
-                        if self.settings.custom_dns.contains(&entry) {
-                            self.custom_dns_draft.clear();
-                            self.banner_msg = Some((false, "该 DNS 服务器已存在".into()));
-                        } else {
-                            self.settings.custom_dns.push(entry);
+                        let (list, label) = match kind {
+                            DnsKind::Local => (&mut self.settings.local_dns, "本地 DNS"),
+                            DnsKind::Direct => (&mut self.settings.direct_dns, "直连 DNS"),
+                            DnsKind::Overseas => (&mut self.settings.overseas_dns, "海外 DNS"),
+                        };
+                        let already = list.contains(&entry);
+                        if !already {
+                            list.push(entry);
                             self.save_settings_quiet();
-                            self.custom_dns_draft.clear();
+                        }
+                        match kind {
+                            DnsKind::Local => self.local_dns_draft.clear(),
+                            DnsKind::Direct => self.direct_dns_draft.clear(),
+                            DnsKind::Overseas => self.overseas_dns_draft.clear(),
+                        }
+                        if already {
+                            self.banner_msg = Some((false, format!("该{label}已存在")));
+                        } else {
                             self.banner_msg = Some((
                                 false,
                                 if self.is_connected() && self.settings.override_dns {
-                                    "已添加自定义 DNS，正在重新应用…".into()
+                                    format!("已添加{label}，正在重新应用…")
                                 } else {
-                                    "已添加自定义 DNS".into()
+                                    format!("已添加{label}")
                                 },
                             ));
                             if self.is_connected() && self.settings.override_dns {
@@ -1497,8 +1542,13 @@ impl OrbsiApp {
                     Err(e) => self.banner_msg = Some((true, e)),
                 }
             }
-            Message::RemoveCustomDns(entry) => {
-                self.settings.custom_dns.retain(|x| x != &entry);
+            Message::RemoveDnsEntry(kind, entry) => {
+                let list = match kind {
+                    DnsKind::Local => &mut self.settings.local_dns,
+                    DnsKind::Direct => &mut self.settings.direct_dns,
+                    DnsKind::Overseas => &mut self.settings.overseas_dns,
+                };
+                list.retain(|x| x != &entry);
                 self.save_settings_quiet();
                 if self.is_connected() && self.settings.override_dns {
                     if let Some(raw) = self.active_raw_yaml.clone() {

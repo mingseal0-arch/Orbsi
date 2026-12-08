@@ -1,5 +1,5 @@
 use crate::{
-    app::{APP_VERSION, ActivePane, Message, SITE_URL, UpdateStage},
+    app::{APP_VERSION, ActivePane, DnsKind, Message, SITE_URL, UpdateStage},
     controls::{Style, layer, spacer},
     desktop::Ui,
     format::{format_bytes, format_delay, subscription_expiry, subscription_quota, truncate_visual},
@@ -1029,8 +1029,12 @@ pub fn settings(s: Style) -> AnyElement {
     let direct_draft = ui.observe(|a| a.direct_rule_draft.clone());
     let direct_rules = ui.observe(|a| a.settings.direct_rules.clone());
     let proxy_rules = ui.observe(|a| a.settings.proxy_rules.clone());
-    let dns_draft = ui.observe(|a| a.custom_dns_draft.clone());
-    let custom_dns = ui.observe(|a| a.settings.custom_dns.clone());
+    let local_dns_draft = ui.observe(|a| a.local_dns_draft.clone());
+    let local_dns = ui.observe(|a| a.settings.local_dns.clone());
+    let direct_dns_draft = ui.observe(|a| a.direct_dns_draft.clone());
+    let direct_dns = ui.observe(|a| a.settings.direct_dns.clone());
+    let overseas_dns_draft = ui.observe(|a| a.overseas_dns_draft.clone());
+    let overseas_dns = ui.observe(|a| a.settings.overseas_dns.clone());
     #[cfg(not(target_os = "android"))]
     let pref = ui.observe(|a| a.settings.ui_scale_percent);
     #[cfg(not(target_os = "android"))]
@@ -1174,62 +1178,102 @@ pub fn settings(s: Style) -> AnyElement {
     let dns_section = when(
         move || override_dns.get(),
         move || {
-            let chips = dynamic(move || {
-                let items = custom_dns.get();
-                if items.is_empty() {
-                    return None;
-                }
-                let mut row = s.row(5.).flex_wrap();
-                for item in items {
-                    let rm = item.clone();
-                    row = row.child(
-                        view()
-                            .h(s.p(22.))
-                            .pl(s.p(7.))
-                            .pr(s.p(4.))
-                            .flex_row()
-                            .items_center()
-                            .gap(s.p(4.))
-                            .rounded(s.p(5.))
-                            .border(s.p(1.))
-                            .border_color(p.border)
-                            .bg(p.input_bg)
-                            .child(s.text(item.clone(), 11.5, p.text_secondary, false).number_of_lines(1))
-                            .child(
-                                button()
-                                    .w(s.p(16.))
-                                    .h(s.p(16.))
-                                    .items_center()
-                                    .justify_center()
-                                    .accessibility_label(format!("移除 {item}"))
-                                    .on_press(Ui::get().action(Message::RemoveCustomDns(rm)))
-                                    .child(s.image(I::XCircleFill, 12., p.text_muted)),
-                            ),
-                    );
-                }
-                Some(row)
-            });
+            let dns_group = |title: &'static str,
+                             hint: &'static str,
+                             placeholder: &'static str,
+                             kind: DnsKind,
+                             draft: Memo<String>,
+                             list: Memo<Vec<String>>,
+                             on_change: fn(String) -> Message| {
+                let chips = dynamic(move || {
+                    let items = list.get();
+                    if items.is_empty() {
+                        return None;
+                    }
+                    let mut row = s.row(5.).flex_wrap();
+                    for item in items {
+                        let rm = item.clone();
+                        row = row.child(
+                            view()
+                                .h(s.p(22.))
+                                .pl(s.p(7.))
+                                .pr(s.p(4.))
+                                .flex_row()
+                                .items_center()
+                                .gap(s.p(4.))
+                                .rounded(s.p(5.))
+                                .border(s.p(1.))
+                                .border_color(p.border)
+                                .bg(p.input_bg)
+                                .child(
+                                    s.text(item.clone(), 11.5, p.text_secondary, false)
+                                        .number_of_lines(1),
+                                )
+                                .child(
+                                    button()
+                                        .w(s.p(16.))
+                                        .h(s.p(16.))
+                                        .items_center()
+                                        .justify_center()
+                                        .accessibility_label(format!("移除 {item}"))
+                                        .on_press(Ui::get().action(Message::RemoveDnsEntry(kind, rm)))
+                                        .child(s.image(I::XCircleFill, 12., p.text_muted)),
+                                ),
+                        );
+                    }
+                    Some(row)
+                });
+                view()
+                    .gap(s.p(4.))
+                    .child(
+                        s.row(6.)
+                            .justify_between()
+                            .child(s.text(title, 12., p.text_primary, true))
+                            .child(s.text(hint, 11., p.text_muted, false)),
+                    )
+                    .child(
+                        s.row(6.)
+                            .child(s.field(
+                                placeholder,
+                                draft,
+                                on_change,
+                                Some(Message::AddDnsEntry(kind)),
+                            ))
+                            .child(s.action("添加", None, Message::AddDnsEntry(kind), 27., 12., true, true)),
+                    )
+                    .child(chips)
+            };
             s.card()
                 .px(s.p(9.))
                 .py(s.p(6.))
-                .gap(s.p(5.))
-                .child(
-                    s.row(6.)
-                        .justify_between()
-                        .child(s.text("自定义 DNS 服务器", 12., p.text_primary, true))
-                        .child(s.text("留空则使用内置加密 DoH", 11., p.text_muted, false)),
-                )
-                .child(
-                    s.row(6.)
-                        .child(s.field(
-                            "输入 DNS（如 223.5.5.5 或 https://dns.alidns.com/dns-query）…",
-                            dns_draft,
-                            Message::CustomDnsInputChanged,
-                            Some(Message::AddCustomDns),
-                        ))
-                        .child(s.action("添加", None, Message::AddCustomDns, 27., 12., true, true)),
-                )
-                .child(chips)
+                .gap(s.p(7.))
+                .child(dns_group(
+                    "本地 DNS（引导解析）",
+                    "仅纯 IP · 留空默认 223.5.5.5 / 119.29.29.29",
+                    "输入纯 IP（如 223.5.5.5）…",
+                    DnsKind::Local,
+                    local_dns_draft,
+                    local_dns,
+                    Message::LocalDnsInputChanged,
+                ))
+                .child(dns_group(
+                    "直连 DNS（国内域名）",
+                    "国内与节点域名 · 留空默认国内 DoH",
+                    "如 https://223.5.5.5/dns-query 或 119.29.29.29…",
+                    DnsKind::Direct,
+                    direct_dns_draft,
+                    direct_dns,
+                    Message::DirectDnsInputChanged,
+                ))
+                .child(dns_group(
+                    "海外 DNS（代理域名）",
+                    "默认走代理隧道 · 留空默认 tcp://8.8.8.8",
+                    "如 tcp://8.8.8.8 或 https://dns.google/dns-query…",
+                    DnsKind::Overseas,
+                    overseas_dns_draft,
+                    overseas_dns,
+                    Message::OverseasDnsInputChanged,
+                ))
         },
     );
     let segment = move |label: &str, icon: Option<I>, msg: Message, active: bool| {
