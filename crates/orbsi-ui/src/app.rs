@@ -145,6 +145,7 @@ pub enum Message {
     #[cfg(target_os = "android")]
     PickedGlobalRules(PickedYaml),
     ActivateProfile(String),
+    OpenProfileFile(String),
     RefreshUrlProfile(String, String),
     UrlRefreshDone {
         profile_id: String,
@@ -1344,6 +1345,19 @@ impl OrbsiApp {
                     self.banner_msg = Some((true, e));
                 }
             },
+            Message::OpenProfileFile(id) => {
+                let path = self.paths.profile_yaml_path(&id);
+                if path.is_file() {
+                    #[cfg(windows)]
+                    window_win::open_external_url(&path.to_string_lossy());
+                    #[cfg(target_os = "macos")]
+                    if let Err(e) = std::process::Command::new("/usr/bin/open").arg("-t").arg(&path).spawn() {
+                        self.banner_msg = Some((true, e.to_string()));
+                    }
+                } else {
+                    self.banner_msg = Some((true, "未找到该配置文件".into()));
+                }
+            }
             Message::ResetGlobalRulesFile => match self.paths.reset_global_rules_file() {
                 Ok(()) => {
                     self.banner_msg = Some((

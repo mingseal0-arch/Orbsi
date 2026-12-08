@@ -96,6 +96,11 @@ pub(crate) fn subscription_mapping(raw: &str) -> Result<Mapping, String> {
         }
     }
 
+    // 1b. Try parsing sing-box / Hiddify / Karing JSON (`outbounds` or single outbound object)
+    if let Some(map) = try_parse_singbox_json(trimmed) {
+        return Ok(map);
+    }
+
     // 2. Try plain URI lines or Base64-decoded URI lines
     let decoded_text = if looks_like_proxy_uri_list(trimmed) {
         trimmed.to_string()
@@ -132,6 +137,181 @@ fn apply_provider_merges(map: &mut Mapping) -> Result<(), String> {
         if let Value::Mapping(merged) = doc { *map = merged; }
     }
     Ok(())
+}
+
+fn try_parse_singbox_json(trimmed: &str) -> Option<Mapping> {
+    let json: serde_json::Value = serde_json::from_str(trimmed).ok()?;
+    let outbounds: Vec<&serde_json::Value> = if let Some(arr) = json.get("outbounds").and_then(|v| v.as_array()) {
+        arr.iter().collect()
+    } else if json.get("type").is_some() && json.get("server").is_some() {
+        vec![&json]
+    } else {
+        return None;
+    };
+    let mut proxies = Vec::new();
+    for (idx, ob) in outbounds.into_iter().enumerate() {
+        if let Some(p) = singbox_outbound_to_mihomo(ob, idx + 1) {
+            proxies.push(Value::Mapping(p));
+        }
+    }
+    if proxies.is_empty() {
+        return None;
+    }
+    let mut root = Mapping::new();
+    root.insert(Value::String("proxies".into()), Value::Sequence(proxies));
+    Some(root)
+}
+
+fn singbox_outbound_to_mihomo(ob: &serde_json::Value, idx: usize) -> Option<Mapping> {
+    let kind = ob.get("type")?.as_str()?.to_ascii_lowercase();
+    let server = ob.get("server")?.as_str()?.trim();
+    let port = ob.get("server_port").and_then(|v| v.as_u64()).unwrap_or(443);
+    if server.is_empty() {
+        return None;
+    }
+    let name = ob
+        .get("tag")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("Node {idx:02}"));
+
+    let mut m = Mapping::new();
+    m.insert("name".into(), name.into());
+    m.insert("server".into(), server.into());
+    m.insert("port".into(), Value::Number(port.into()));
+    m.insert("udp".into(), Value::Bool(true));
+
+    match kind.as_str() {
+        "vless" => {
+            m.insert("type".into(), "vless".into());
+            m.insert("uuid".into(), ob.get("uuid")?.as_str()?.into());
+            if let Some(flow) = ob.get("flow").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                m.insert("flow".into(), flow.into());
+            }
+            if let Some(enc) = ob.get("packet_encoding").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                m.insert("packet-encoding".into(), enc.into());
+            }
+        }
+        "vmess" => {
+            m.insert("type".into(), "vmess".into());
+            m.insert("uuid".into(), ob.get("uuid")?.as_str()?.into());
+            m.insert(
+                "alterId".into(),
+                Value::Number(ob.get("alter_id").and_then(|v| v.as_u64()).unwrap_or(0).into()),
+            );
+            m.insert(
+                "cipher".into(),
+                ob.get("security").and_then(|v| v.as_str()).unwrap_or("auto").into(),
+            );
+        }
+        "trojan" => {
+            m.insert("type".into(), "trojan".into());
+            m.insert("password".into(), ob.get("password")?.as_str()?.into());
+        }
+        "hysteria2" => {
+            m.insert("type".into(), "hysteria2".into());
+            m.insert("password".into(), ob.get("password")?.as_str()?.into());
+        }
+        "tuic" => {
+            m.insert("type".into(), "tuic".into());
+            m.insert("uuid".into(), ob.get("uuid")?.as_str()?.into());
+            if let Some(pw) = ob.get("password").and_then(|v| v.as_str()) {
+                m.insert("password".into(), pw.into());
+            }
+        }
+        "shadowsocks" => {
+            m.insert("type".into(), "ss".into());
+            m.insert("cipher".into(), ob.get("method")?.as_str()?.into());
+            m.insert("password".into(), ob.get("password")?.as_str()?.into());
+        }
+        _ => return None,
+    }
+
+    if let Some(tls) = ob.get("tls").and_then(|v| v.as_object()) {
+        if tls.get("enabled").and_then(|v| v.as_bool()) == Some(true) {
+            m.insert("tls".into(), Value::Bool(true));
+            if let Some(sni) = tls.get("server_name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                if kind == "trojan" {
+                    m.insert("sni".into(), sni.into());
+                } else {
+                    m.insert("servername".into(), sni.into());
+                }
+            }
+            if tls.get("insecure").and_then(|v| v.as_bool()) == Some(true) {
+                m.insert("skip-cert-verify".into(), Value::Bool(true));
+            }
+            if let Some(alpn) = tls.get("alpn").and_then(|v| v.as_array()) {
+                let list: Vec<Value> = alpn
+                    .iter()
+                    .filter_map(|v| v.as_str().map(|s| Value::String(s.to_string())))
+                    .collect();
+                if !list.is_empty() {
+                    m.insert("alpn".into(), Value::Sequence(list));
+                }
+            }
+            if let Some(fp) = tls
+                .get("utls")
+                .and_then(|u| u.get("fingerprint"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+            {
+                m.insert("client-fingerprint".into(), fp.into());
+            }
+            if let Some(reality) = tls.get("reality").and_then(|v| v.as_object()) {
+                if reality.get("enabled").and_then(|v| v.as_bool()) != Some(false) {
+                    if let Some(pbk) = reality.get("public_key").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                        let mut ropts = Mapping::new();
+                        ropts.insert("public-key".into(), pbk.into());
+                        if let Some(sid) = reality.get("short_id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                            ropts.insert("short-id".into(), sid.into());
+                        }
+                        m.insert("reality-opts".into(), Value::Mapping(ropts));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(tr) = ob.get("transport").and_then(|v| v.as_object()) {
+        if let Some(t) = tr.get("type").and_then(|v| v.as_str()) {
+            match t {
+                "ws" => {
+                    m.insert("network".into(), "ws".into());
+                    let mut ws = Mapping::new();
+                    if let Some(path) = tr.get("path").and_then(|v| v.as_str()) {
+                        ws.insert("path".into(), path.into());
+                    }
+                    if let Some(hdrs) = tr.get("headers").and_then(|v| v.as_object()) {
+                        let mut hmap = Mapping::new();
+                        for (k, v) in hdrs {
+                            if let Some(vs) = v.as_str() {
+                                hmap.insert(k.clone().into(), vs.into());
+                            }
+                        }
+                        if !hmap.is_empty() {
+                            ws.insert("headers".into(), Value::Mapping(hmap));
+                        }
+                    }
+                    if !ws.is_empty() {
+                        m.insert("ws-opts".into(), Value::Mapping(ws));
+                    }
+                }
+                "grpc" => {
+                    m.insert("network".into(), "grpc".into());
+                    if let Some(sn) = tr.get("service_name").and_then(|v| v.as_str()) {
+                        let mut g = Mapping::new();
+                        g.insert("grpc-service-name".into(), sn.into());
+                        m.insert("grpc-opts".into(), Value::Mapping(g));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    Some(m)
 }
 
 fn checked_nodes(map: &Mapping) -> Result<Vec<NodeItem>, String> {
@@ -2895,5 +3075,40 @@ rules:
             );
         }
         let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn singbox_json_vless_reality_parses_cleanly() {
+        let json = r#"{
+            "outbounds": [
+                {
+                    "type": "vless",
+                    "tag": "RealVPN",
+                    "server": "64.176.53.238",
+                    "server_port": 443,
+                    "uuid": "11111111-2222-3333-4444-555555555555",
+                    "flow": "xtls-rprx-vision",
+                    "packet_encoding": "xudp",
+                    "tls": {
+                        "enabled": true,
+                        "server_name": "softbank.jp",
+                        "utls": { "enabled": true, "fingerprint": "chrome" },
+                        "reality": {
+                            "enabled": true,
+                            "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                            "short_id": "2fc9aabbccdd1122"
+                        }
+                    }
+                }
+            ]
+        }"#;
+        let parsed = parse_subscription_content(json).expect("parse sing-box json");
+        assert_eq!(parsed.nodes.len(), 1);
+        assert_eq!(parsed.nodes[0].name, "RealVPN");
+        let doc: Value = serde_yaml_ng::from_str(&parsed.normalized_yaml).unwrap();
+        let p = &doc["proxies"][0];
+        assert_eq!(p["reality-opts"]["short-id"].as_str(), Some("2fc9aabbccdd1122"));
+        assert_eq!(p["client-fingerprint"].as_str(), Some("chrome"));
+        assert_eq!(p["packet-encoding"].as_str(), Some("xudp"));
     }
 }

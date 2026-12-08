@@ -837,6 +837,14 @@ pub fn subscriptions(s: Style) -> AnyElement {
                 .child(refresh)
                 .child(chip(
                     s,
+                    "编辑",
+                    Some(I::FileCodeDuotone),
+                    Message::OpenProfileFile(prof.id.clone()),
+                    false,
+                    true,
+                ))
+                .child(chip(
+                    s,
                     "删除",
                     Some(I::TrashDuotone),
                     Message::DeleteProfile(prof.id),
