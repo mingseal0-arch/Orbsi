@@ -37,9 +37,8 @@ pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const SITE_URL: &str = "https://github.com/LingCore/Orbsi";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DnsKind {
-    Local,
     Direct,
-    Overseas,
+    Proxy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,9 +175,8 @@ pub enum Message {
     RefreshAllUrlProfiles,
     ImportFromClipboard,
     ToggleOverrideDns,
-    LocalDnsInputChanged(String),
     DirectDnsInputChanged(String),
-    OverseasDnsInputChanged(String),
+    ProxyDnsInputChanged(String),
     AddDnsEntry(DnsKind),
     RemoveDnsEntry(DnsKind, String),
     ToggleAntiWebrtc,
@@ -332,9 +330,8 @@ pub struct OrbsiApp {
     pub(super) direct_rule_draft: String,
     pub(super) rule_test_draft: String,
     pub(super) rule_test_result: Option<String>,
-    pub(super) local_dns_draft: String,
     pub(super) direct_dns_draft: String,
-    pub(super) overseas_dns_draft: String,
+    pub(super) proxy_dns_draft: String,
     pub(super) node_query: String,
     pub(super) connections: Vec<orbsi_core::mihomo::ActiveConnection>,
     pub(super) conn_query: String,
@@ -427,9 +424,8 @@ impl OrbsiApp {
             direct_rule_draft: String::new(),
             rule_test_draft: String::new(),
             rule_test_result: None,
-            local_dns_draft: String::new(),
             direct_dns_draft: String::new(),
-            overseas_dns_draft: String::new(),
+            proxy_dns_draft: String::new(),
             node_query: String::new(),
             connections: Vec::new(),
             conn_query: String::new(),
@@ -1494,37 +1490,22 @@ impl OrbsiApp {
                     self.banner_msg = Some((true, "当前平台暂不支持一键读取剪贴板，请直接粘贴".into()));
                 }
             }
-            Message::LocalDnsInputChanged(v) => {
-                self.local_dns_draft = v;
-            }
             Message::DirectDnsInputChanged(v) => {
                 self.direct_dns_draft = v;
             }
-            Message::OverseasDnsInputChanged(v) => {
-                self.overseas_dns_draft = v;
+            Message::ProxyDnsInputChanged(v) => {
+                self.proxy_dns_draft = v;
             }
             Message::AddDnsEntry(kind) => {
-                let (draft, norm) = match kind {
-                    DnsKind::Local => (
-                        self.local_dns_draft.clone(),
-                        orbsi_core::global_rules::normalize_local_dns_entry(&self.local_dns_draft),
-                    ),
-                    DnsKind::Direct => (
-                        self.direct_dns_draft.clone(),
-                        orbsi_core::global_rules::normalize_dns_entry(&self.direct_dns_draft),
-                    ),
-                    DnsKind::Overseas => (
-                        self.overseas_dns_draft.clone(),
-                        orbsi_core::global_rules::normalize_dns_entry(&self.overseas_dns_draft),
-                    ),
+                let raw = match kind {
+                    DnsKind::Direct => &self.direct_dns_draft,
+                    DnsKind::Proxy => &self.proxy_dns_draft,
                 };
-                let _ = draft;
-                match norm {
+                match orbsi_core::global_rules::normalize_dns_entry(raw) {
                     Ok(entry) => {
                         let (list, label) = match kind {
-                            DnsKind::Local => (&mut self.settings.local_dns, "本地 DNS"),
                             DnsKind::Direct => (&mut self.settings.direct_dns, "直连 DNS"),
-                            DnsKind::Overseas => (&mut self.settings.overseas_dns, "海外 DNS"),
+                            DnsKind::Proxy => (&mut self.settings.proxy_dns, "代理 DNS"),
                         };
                         let already = list.contains(&entry);
                         if !already {
@@ -1532,9 +1513,8 @@ impl OrbsiApp {
                             self.save_settings_quiet();
                         }
                         match kind {
-                            DnsKind::Local => self.local_dns_draft.clear(),
                             DnsKind::Direct => self.direct_dns_draft.clear(),
-                            DnsKind::Overseas => self.overseas_dns_draft.clear(),
+                            DnsKind::Proxy => self.proxy_dns_draft.clear(),
                         }
                         if already {
                             self.banner_msg = Some((false, format!("该{label}已存在")));
@@ -1548,8 +1528,8 @@ impl OrbsiApp {
                                 },
                             ));
                             if self.is_connected() && self.settings.override_dns {
-                                if let Some(raw) = self.active_raw_yaml.clone() {
-                                    return self.start_connect(raw);
+                                if let Some(raw_yaml) = self.active_raw_yaml.clone() {
+                                    return self.start_connect(raw_yaml);
                                 }
                             }
                         }
@@ -1559,9 +1539,8 @@ impl OrbsiApp {
             }
             Message::RemoveDnsEntry(kind, entry) => {
                 let list = match kind {
-                    DnsKind::Local => &mut self.settings.local_dns,
                     DnsKind::Direct => &mut self.settings.direct_dns,
-                    DnsKind::Overseas => &mut self.settings.overseas_dns,
+                    DnsKind::Proxy => &mut self.settings.proxy_dns,
                 };
                 list.retain(|x| x != &entry);
                 self.save_settings_quiet();

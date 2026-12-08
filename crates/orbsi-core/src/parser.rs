@@ -24,14 +24,11 @@ pub struct RuntimeConfigOptions {
     /// Optional global rules YAML (`rule-providers` + `rules`) that overrides the subscription's
     /// bundled rules when `tun_enable == true`. Target `PROXY` is rewritten to `primary_group`.
     pub global_rules_yaml: Option<String>,
-    /// Legacy custom DNS servers (kept for backwards compatibility; used when `overseas_dns` is empty).
-    pub custom_dns: Vec<String>,
-    /// Local bootstrap DNS servers (`default-nameserver`, plain IP/IP:port).
-    pub local_dns: Vec<String>,
-    /// Direct domestic DNS servers (`direct-nameserver` / `proxy-server-nameserver` / CN policy).
+    /// Direct DNS servers (`direct-nameserver` / `proxy-server-nameserver` / CN & direct-rule policy).
+    /// When empty, defaults to `system`.
     pub direct_dns: Vec<String>,
-    /// Overseas proxy DNS servers (`nameserver`).
-    pub overseas_dns: Vec<String>,
+    /// Proxy DNS servers (`nameserver`).
+    pub proxy_dns: Vec<String>,
     /// User-configured direct-connect domains, IPs, or CIDRs prepended to `rules`.
     pub direct_rules: Vec<String>,
     /// User-configured proxy-forced domains, IPs, or CIDRs prepended to `rules`.
@@ -323,24 +320,24 @@ pub fn build_runtime_config(
     //   so Mihomo boots in <10ms instead of stalling on `MMDB invalid, remove and download`.
     if opts.tun_enable {
         if opts.override_dns {
-            let overseas = if opts.overseas_dns.is_empty() {
-                &opts.custom_dns
-            } else {
-                &opts.overseas_dns
-            };
             map.insert(
                 Value::String("dns".into()),
                 build_stable_redir_dns(
                     opts.ipv6,
-                    true,
                     &primary_group,
-                    &opts.local_dns,
                     &opts.direct_dns,
-                    overseas,
+                    &opts.proxy_dns,
+                    &opts.direct_rules,
                 ),
             );
         } else {
-            harden_imported_dns(&mut map, opts.ipv6, &primary_group);
+            harden_imported_dns(
+                &mut map,
+                opts.ipv6,
+                &primary_group,
+                &opts.direct_dns,
+                &opts.direct_rules,
+            );
         }
     }
 
@@ -487,7 +484,13 @@ fn value_contains_missing_rule_set(val: &Value, active_providers: &HashSet<Strin
 ///   milliseconds without stalling on `MMDB invalid, remove and download`.
 /// - Valid self-contained custom `dns:` blocks are preserved with `ipv6` aligned and
 ///   `default-nameserver` / `proxy-server-nameserver` (`#DIRECT`) ensured.
-fn harden_imported_dns(map: &mut Mapping, ipv6: bool, primary_group: &str) {
+fn harden_imported_dns(
+    map: &mut Mapping,
+    ipv6: bool,
+    primary_group: &str,
+    direct_dns: &[String],
+    direct_rules: &[String],
+) {
     let active_providers: HashSet<String> = map
         .get(Value::String("rule-providers".into()))
         .and_then(|v| v.as_mapping())
@@ -550,7 +553,10 @@ fn harden_imported_dns(map: &mut Mapping, ipv6: bool, primary_group: &str) {
     };
 
     if needs_replacement {
-        map.insert(key, build_stable_redir_dns(ipv6, false, primary_group, &[], &[], &[]));
+        map.insert(
+            key,
+            build_stable_redir_dns(ipv6, primary_group, direct_dns, &[], direct_rules),
+        );
         return;
     }
 
@@ -579,51 +585,69 @@ fn harden_imported_dns(map: &mut Mapping, ipv6: bool, primary_group: &str) {
         if missing_proxy_ns {
             dns_map.insert(
                 proxy_ns_key,
-                Value::Sequence(vec![
-                    Value::String("223.5.5.5#DIRECT".into()),
-                    Value::String("119.29.29.29#DIRECT".into()),
-                ]),
+                Value::Sequence(resolve_direct_dns_values(direct_dns)),
+            );
+        }
+        apply_direct_rule_dns_policy(dns_map, direct_rules, &resolve_direct_dns_values(direct_dns));
+    }
+}
+
+fn resolve_direct_dns_values(direct_dns: &[String]) -> Vec<Value> {
+    if direct_dns.is_empty() {
+        return vec![Value::String("system".into())];
+    }
+    direct_dns
+        .iter()
+        .map(|s| {
+            if s.contains('#') || s.eq_ignore_ascii_case("system") || s.starts_with("dhcp://") {
+                Value::String(s.clone())
+            } else {
+                Value::String(format!("{s}#DIRECT"))
+            }
+        })
+        .collect()
+}
+
+fn apply_direct_rule_dns_policy(
+    dns_map: &mut Mapping,
+    direct_rules: &[String],
+    direct_dns_vals: &[Value],
+) {
+    if direct_rules.is_empty() {
+        return;
+    }
+    let policy_key = Value::String("nameserver-policy".into());
+    let policy_val = dns_map
+        .entry(policy_key)
+        .or_insert_with(|| Value::Mapping(Mapping::new()));
+    if let Some(policy_map) = policy_val.as_mapping_mut() {
+        for entry in direct_rules {
+            let trimmed = entry.trim();
+            if trimmed.is_empty()
+                || trimmed.contains('/')
+                || trimmed.parse::<std::net::IpAddr>().is_ok()
+            {
+                continue;
+            }
+            policy_map.insert(
+                Value::String(format!("+.{trimmed}")),
+                Value::Sequence(direct_dns_vals.to_vec()),
             );
         }
     }
 }
 
 /// Builds a rock-solid `redir-host` DNS block with `respect-rules: true` and domestic resilience:
-/// - Always returns real IP addresses (never synthetic 198.18.x.x Fake-IPs -> zero NXDOMAIN flakes).
-/// - Proxy node hostnames & domestic/CN domains ALWAYS resolve `#DIRECT` via fast CN DNS even in
-///   Global mode or before remote `.mrs` rulesets finish loading (zero chicken-and-egg deadlocks).
-/// - Overseas domains resolve cleanly over `tcp://8.8.8.8#<primary_group>` & `tcp://1.1.1.1#<primary_group>`
-///   inside the encrypted proxy tunnel (zero GFW poisoning, works on TCP-only nodes).
+/// - Direct DNS (`direct-nameserver`, `proxy-server-nameserver`, CN & user direct domains) defaults to `system`.
+/// - Proxy DNS (`nameserver`) resolves overseas domains over `tcp://8.8.8.8#<primary_group>` & `tcp://1.1.1.1#<primary_group>` (or user-configured proxy DNS).
 fn build_stable_redir_dns(
     ipv6: bool,
-    encrypted_domestic_doh: bool,
     primary_group: &str,
-    local_dns: &[String],
     direct_dns: &[String],
-    overseas_dns: &[String],
+    proxy_dns: &[String],
+    direct_rules: &[String],
 ) -> Value {
-    let domestic_dns: Vec<Value> = if !direct_dns.is_empty() {
-        direct_dns
-            .iter()
-            .map(|s| {
-                if s.contains('#') || s.eq_ignore_ascii_case("system") || s.starts_with("dhcp://") {
-                    Value::String(s.clone())
-                } else {
-                    Value::String(format!("{s}#DIRECT"))
-                }
-            })
-            .collect()
-    } else if encrypted_domestic_doh {
-        vec![
-            Value::String("https://223.5.5.5/dns-query#DIRECT".into()),
-            Value::String("https://1.12.12.12/dns-query#DIRECT".into()),
-        ]
-    } else {
-        vec![
-            Value::String("223.5.5.5#DIRECT".into()),
-            Value::String("119.29.29.29#DIRECT".into()),
-        ]
-    };
+    let domestic_dns = resolve_direct_dns_values(direct_dns);
 
     let mut policy = Mapping::new();
     for domain in [
@@ -672,16 +696,24 @@ fn build_stable_redir_dns(
         Value::String("direct-nameserver-follow-policy".into()),
         Value::Bool(false),
     );
-    let default_ns: Vec<Value> = if !local_dns.is_empty() {
-        local_dns
+    let default_ns: Vec<Value> = {
+        let plain_ips: Vec<Value> = direct_dns
             .iter()
-            .map(|s| Value::String(s.clone()))
-            .collect()
-    } else {
-        vec![
-            Value::String("223.5.5.5".into()),
-            Value::String("119.29.29.29".into()),
-        ]
+            .filter_map(|entry| {
+                let addr = entry.split('#').next()?.trim();
+                addr.parse::<std::net::IpAddr>()
+                    .ok()
+                    .map(|ip| Value::String(ip.to_string()))
+            })
+            .collect();
+        if plain_ips.is_empty() {
+            vec![
+                Value::String("223.5.5.5".into()),
+                Value::String("119.29.29.29".into()),
+            ]
+        } else {
+            plain_ips
+        }
     };
     dns.insert(
         Value::String("default-nameserver".into()),
@@ -693,19 +725,20 @@ fn build_stable_redir_dns(
     );
     dns.insert(
         Value::String("direct-nameserver".into()),
-        Value::Sequence(domestic_dns),
+        Value::Sequence(domestic_dns.clone()),
     );
     dns.insert(
         Value::String("nameserver-policy".into()),
         Value::Mapping(policy),
     );
-    let nameservers: Vec<Value> = if overseas_dns.is_empty() {
+    apply_direct_rule_dns_policy(&mut dns, direct_rules, &domestic_dns);
+    let nameservers: Vec<Value> = if proxy_dns.is_empty() {
         vec![
             Value::String(format!("tcp://8.8.8.8#{proxy_tag}")),
             Value::String(format!("tcp://1.1.1.1#{proxy_tag}")),
         ]
     } else {
-        overseas_dns
+        proxy_dns
             .iter()
             .map(|s| {
                 if s.contains('#') || s.eq_ignore_ascii_case("system") || s.starts_with("dhcp://") {

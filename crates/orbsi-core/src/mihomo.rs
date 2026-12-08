@@ -373,10 +373,14 @@ impl ProxyEngine {
                 tun_enable: true,
                 selected_node: settings.selected_node.clone(),
                 global_rules_yaml,
-                custom_dns: settings.custom_dns.clone(),
-                local_dns: settings.local_dns.clone(),
                 direct_dns: settings.direct_dns.clone(),
-                overseas_dns: settings.overseas_dns.clone(),
+                proxy_dns: if !settings.proxy_dns.is_empty() {
+                    settings.proxy_dns.clone()
+                } else if !settings.overseas_dns.is_empty() {
+                    settings.overseas_dns.clone()
+                } else {
+                    settings.custom_dns.clone()
+                },
                 direct_rules: settings.direct_rules.clone(),
                 proxy_rules: settings.proxy_rules.clone(),
                 anti_webrtc: settings.anti_webrtc,
@@ -733,10 +737,14 @@ impl ProxyEngine {
             selected_node: settings.selected_node.clone(),
             global_rules_yaml: settings.use_global_rules
                 .then(|| self.paths.load_global_rules_yaml()).transpose()?,
-            custom_dns: settings.custom_dns.clone(),
-            local_dns: settings.local_dns.clone(),
             direct_dns: settings.direct_dns.clone(),
-            overseas_dns: settings.overseas_dns.clone(),
+            proxy_dns: if !settings.proxy_dns.is_empty() {
+                settings.proxy_dns.clone()
+            } else if !settings.overseas_dns.is_empty() {
+                settings.overseas_dns.clone()
+            } else {
+                settings.custom_dns.clone()
+            },
             direct_rules: settings.direct_rules.clone(),
             proxy_rules: settings.proxy_rules.clone(),
             anti_webrtc: settings.anti_webrtc,

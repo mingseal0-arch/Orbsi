@@ -1031,12 +1031,10 @@ pub fn settings(s: Style) -> AnyElement {
     let rule_test_result = ui.observe(|a| a.rule_test_result.clone());
     let direct_rules = ui.observe(|a| a.settings.direct_rules.clone());
     let proxy_rules = ui.observe(|a| a.settings.proxy_rules.clone());
-    let local_dns_draft = ui.observe(|a| a.local_dns_draft.clone());
-    let local_dns = ui.observe(|a| a.settings.local_dns.clone());
     let direct_dns_draft = ui.observe(|a| a.direct_dns_draft.clone());
     let direct_dns = ui.observe(|a| a.settings.direct_dns.clone());
-    let overseas_dns_draft = ui.observe(|a| a.overseas_dns_draft.clone());
-    let overseas_dns = ui.observe(|a| a.settings.overseas_dns.clone());
+    let proxy_dns_draft = ui.observe(|a| a.proxy_dns_draft.clone());
+    let proxy_dns = ui.observe(|a| a.settings.proxy_dns.clone());
     #[cfg(not(target_os = "android"))]
     let pref = ui.observe(|a| a.settings.ui_scale_percent);
     #[cfg(not(target_os = "android"))]
@@ -1265,31 +1263,22 @@ pub fn settings(s: Style) -> AnyElement {
                 .py(s.p(6.))
                 .gap(s.p(7.))
                 .child(dns_group(
-                    "本地 DNS（引导解析）",
-                    "仅纯 IP · 留空默认 223.5.5.5 / 119.29.29.29",
-                    "输入纯 IP（如 223.5.5.5）…",
-                    DnsKind::Local,
-                    local_dns_draft,
-                    local_dns,
-                    Message::LocalDnsInputChanged,
-                ))
-                .child(dns_group(
-                    "直连 DNS（国内域名）",
-                    "国内与节点域名 · 留空默认国内 DoH",
-                    "如 https://223.5.5.5/dns-query 或 119.29.29.29…",
+                    "直连 DNS（国内与直连地址）",
+                    "留空默认使用系统 DNS",
+                    "如 223.5.5.5 或 https://223.5.5.5/dns-query…",
                     DnsKind::Direct,
                     direct_dns_draft,
                     direct_dns,
                     Message::DirectDnsInputChanged,
                 ))
                 .child(dns_group(
-                    "海外 DNS（代理域名）",
-                    "默认走代理隧道 · 留空默认 tcp://8.8.8.8",
+                    "代理 DNS（海外与代理地址）",
+                    "默认走代理 · 留空默认 tcp://8.8.8.8",
                     "如 tcp://8.8.8.8 或 https://dns.google/dns-query…",
-                    DnsKind::Overseas,
-                    overseas_dns_draft,
-                    overseas_dns,
-                    Message::OverseasDnsInputChanged,
+                    DnsKind::Proxy,
+                    proxy_dns_draft,
+                    proxy_dns,
+                    Message::ProxyDnsInputChanged,
                 ))
         },
     );

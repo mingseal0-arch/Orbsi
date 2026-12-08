@@ -77,18 +77,18 @@ pub struct AppSettings {
     /// Override DNS is strictly OFF by default.
     #[serde(default)]
     pub override_dns: bool,
-    /// Legacy custom DNS servers (kept for backwards compatibility; mapped to overseas DNS).
+    /// Legacy custom DNS / overseas DNS servers (kept for backwards compatibility).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub custom_dns: Vec<String>,
-    /// Local bootstrap DNS servers (`default-nameserver`, plain IP/IP:port only).
-    #[serde(default)]
-    pub local_dns: Vec<String>,
-    /// Direct domestic DNS servers (`direct-nameserver` / `proxy-server-nameserver` / CN policy).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overseas_dns: Vec<String>,
+    /// Direct DNS servers (`direct-nameserver` / `proxy-server-nameserver` / CN & direct-rule policy).
+    /// When empty, defaults to `system` (Windows/OS system DNS).
     #[serde(default)]
     pub direct_dns: Vec<String>,
-    /// Overseas proxy DNS servers (`nameserver`).
+    /// Proxy DNS servers (`nameserver`).
     #[serde(default)]
-    pub overseas_dns: Vec<String>,
+    pub proxy_dns: Vec<String>,
     /// User-configured direct-connect domains, IPs, or CIDRs prepended to runtime `rules`.
     #[serde(default)]
     pub direct_rules: Vec<String>,
@@ -152,9 +152,9 @@ impl Default for AppSettings {
             use_global_rules: true,
             override_dns: false,
             custom_dns: Vec::new(),
-            local_dns: Vec::new(),
-            direct_dns: Vec::new(),
             overseas_dns: Vec::new(),
+            direct_dns: Vec::new(),
+            proxy_dns: Vec::new(),
             direct_rules: Vec::new(),
             proxy_rules: Vec::new(),
             auto_refresh_hours: None,
