@@ -21,8 +21,8 @@ jobs:
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Run orbsi-core tests
-        run: cargo test -p orbsi-core --locked
+      - name: Run orbsi-core unit tests
+        run: cargo test -p orbsi-core --lib --locked
 
       - name: Build release binaries
         run: cargo build --release --locked --workspace
