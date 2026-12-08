@@ -2323,11 +2323,11 @@ dns: {enable: true, listen: 0.0.0.0:5053, nameserver: [127.0.0.1]}
         assert_eq!(parsed["dns"]["respect-rules"].as_bool(), Some(true));
         assert_eq!(
             parsed["dns"]["direct-nameserver"][0].as_str(),
-            Some("https://223.5.5.5/dns-query#DIRECT")
+            Some("system")
         );
         assert_eq!(
             parsed["dns"]["proxy-server-nameserver"][0].as_str(),
-            Some("https://223.5.5.5/dns-query#DIRECT")
+            Some("system")
         );
         assert_eq!(
             parsed["dns"]["direct-nameserver-follow-policy"].as_bool(),
@@ -2402,7 +2402,7 @@ rules:
         assert_eq!(parsed["dns"]["enhanced-mode"].as_str(), Some("redir-host"));
         assert_eq!(
             parsed["dns"]["proxy-server-nameserver"][0].as_str(),
-            Some("223.5.5.5#DIRECT")
+            Some("system")
         );
         assert_eq!(
             parsed["dns"]["nameserver"][0].as_str(),
