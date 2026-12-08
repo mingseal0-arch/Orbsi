@@ -1021,6 +1021,39 @@ fn setting_title(s: Style, icon: I, title: &str, sub: &str) -> View {
         .child(heading(s, icon, title))
         .child(s.text(sub, 12., s.pal.text_muted, false))
 }
+fn removable_chip(
+    s: Style,
+    label: String,
+    border_color: Rgba,
+    text_color: Rgba,
+    on_remove: Message,
+) -> AnyElement {
+    let p = s.pal;
+    view()
+        .h(s.p(22.))
+        .pl(s.p(7.))
+        .pr(s.p(4.))
+        .flex_row()
+        .items_center()
+        .gap(s.p(4.))
+        .rounded(s.p(5.))
+        .border(s.p(1.))
+        .border_color(border_color)
+        .bg(p.input_bg)
+        .child(s.text(label.clone(), 11.5, text_color, false).number_of_lines(1))
+        .child(
+            button()
+                .w(s.p(16.))
+                .h(s.p(16.))
+                .items_center()
+                .justify_center()
+                .accessibility_label(format!("移除 {label}"))
+                .on_press(Ui::get().action(on_remove))
+                .child(s.image(I::XCircleFill, 12., p.text_muted)),
+        )
+        .into_element()
+}
+
 pub fn settings(s: Style) -> AnyElement {
     let p = s.pal;
     let ui = Ui::get();
@@ -1099,57 +1132,23 @@ pub fn settings(s: Style) -> AnyElement {
             let mut row = s.row(5.).flex_wrap();
             for item in direct_items {
                 let rm = item.clone();
-                row = row.child(
-                    view()
-                        .h(s.p(22.))
-                        .pl(s.p(7.))
-                        .pr(s.p(4.))
-                        .flex_row()
-                        .items_center()
-                        .gap(s.p(4.))
-                        .rounded(s.p(5.))
-                        .border(s.p(1.))
-                        .border_color(p.border)
-                        .bg(p.input_bg)
-                        .child(s.text(item.clone(), 11.5, p.text_secondary, false).number_of_lines(1))
-                        .child(
-                            button()
-                                .w(s.p(16.))
-                                .h(s.p(16.))
-                                .items_center()
-                                .justify_center()
-                                .accessibility_label(format!("移除 {item}"))
-                                .on_press(Ui::get().action(Message::RemoveDirectRule(rm)))
-                                .child(s.image(I::XCircleFill, 12., p.text_muted)),
-                        ),
-                );
+                row = row.child(removable_chip(
+                    s,
+                    item,
+                    p.border,
+                    p.text_secondary,
+                    Message::RemoveDirectRule(rm),
+                ));
             }
             for item in proxy_items {
                 let rm = item.clone();
-                row = row.child(
-                    view()
-                        .h(s.p(22.))
-                        .pl(s.p(7.))
-                        .pr(s.p(4.))
-                        .flex_row()
-                        .items_center()
-                        .gap(s.p(4.))
-                        .rounded(s.p(5.))
-                        .border(s.p(1.))
-                        .border_color(p.accent)
-                        .bg(p.input_bg)
-                        .child(s.text(format!("代理 · {item}"), 11.5, p.accent, false).number_of_lines(1))
-                        .child(
-                            button()
-                                .w(s.p(16.))
-                                .h(s.p(16.))
-                                .items_center()
-                                .justify_center()
-                                .accessibility_label(format!("移除 {item}"))
-                                .on_press(Ui::get().action(Message::RemoveProxyRule(rm)))
-                                .child(s.image(I::XCircleFill, 12., p.text_muted)),
-                        ),
-                );
+                row = row.child(removable_chip(
+                    s,
+                    format!("代理 · {item}"),
+                    p.accent,
+                    p.accent,
+                    Message::RemoveProxyRule(rm),
+                ));
             }
             Some(row)
         });
@@ -1208,33 +1207,13 @@ pub fn settings(s: Style) -> AnyElement {
                     let mut row = s.row(5.).flex_wrap();
                     for item in items {
                         let rm = item.clone();
-                        row = row.child(
-                            view()
-                                .h(s.p(22.))
-                                .pl(s.p(7.))
-                                .pr(s.p(4.))
-                                .flex_row()
-                                .items_center()
-                                .gap(s.p(4.))
-                                .rounded(s.p(5.))
-                                .border(s.p(1.))
-                                .border_color(p.border)
-                                .bg(p.input_bg)
-                                .child(
-                                    s.text(item.clone(), 11.5, p.text_secondary, false)
-                                        .number_of_lines(1),
-                                )
-                                .child(
-                                    button()
-                                        .w(s.p(16.))
-                                        .h(s.p(16.))
-                                        .items_center()
-                                        .justify_center()
-                                        .accessibility_label(format!("移除 {item}"))
-                                        .on_press(Ui::get().action(Message::RemoveDnsEntry(kind, rm)))
-                                        .child(s.image(I::XCircleFill, 12., p.text_muted)),
-                                ),
-                        );
+                        row = row.child(removable_chip(
+                            s,
+                            item,
+                            p.border,
+                            p.text_secondary,
+                            Message::RemoveDnsEntry(kind, rm),
+                        ));
                     }
                     Some(row)
                 });

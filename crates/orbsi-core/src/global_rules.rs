@@ -609,21 +609,6 @@ pub fn prepend_user_rules_to_mapping(
     }
 }
 
-/// Normalizes and validates a local bootstrap DNS entry (plain IP or IP:port only).
-pub fn normalize_local_dns_entry(raw: &str) -> Result<String, String> {
-    let s = raw.trim();
-    if s.is_empty() {
-        return Err("请输入本地 DNS IP 地址".to_string());
-    }
-    if s.chars().any(|c| c.is_whitespace() || c.is_control() || c == ',') {
-        return Err("DNS 地址不能包含空格、逗号或换行符".to_string());
-    }
-    if s.parse::<std::net::IpAddr>().is_ok() || s.parse::<std::net::SocketAddr>().is_ok() {
-        return Ok(s.to_string());
-    }
-    Err("本地 DNS（引导解析）仅支持纯 IP 或 IP:端口，如 223.5.5.5".to_string())
-}
-
 /// Normalizes and validates a user-supplied DNS server entry (IP, IP:port, DoH, DoT, DoQ, etc.).
 pub fn normalize_dns_entry(raw: &str) -> Result<String, String> {
     let s = raw.trim();

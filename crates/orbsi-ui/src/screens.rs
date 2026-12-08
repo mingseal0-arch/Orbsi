@@ -21,10 +21,7 @@ struct Chrome {
     pinned: Signal<bool>,
     hovering: Signal<bool>,
     menu_timer: Signal<u64>,
-    tools: Signal<bool>,
-    tools_timer: Signal<u64>,
     menu_reveal: Signal<f32>,
-    tools_reveal: Signal<f32>,
 }
 impl Chrome {
     fn navigate(self, page: ActivePane) -> impl Fn() {
@@ -37,7 +34,6 @@ impl Chrome {
     fn close(self) {
         self.menu.set(false);
         self.pinned.set(false);
-        self.tools.set(false);
     }
     fn menu_hover(self, entered: bool, open: bool) {
         self.hovering.set(entered);
@@ -61,19 +57,6 @@ impl Chrome {
         let next = !self.pinned.get_untracked();
         self.pinned.set(next);
         self.menu.set(next);
-    }
-    fn tools_hover(self, entered: bool) {
-        self.tools_timer.update(|t| *t += 1);
-        if entered {
-            self.tools.set(true)
-        } else {
-            let token = self.tools_timer.get_untracked();
-            set_timeout(Duration::from_millis(140), move || {
-                if self.tools_timer.get_untracked() == token {
-                    self.tools.set(false)
-                }
-            });
-        }
     }
 }
 // Clip an already laid-out control. Only its visible edge moves, including
@@ -155,16 +138,12 @@ fn block_controls(v: View, blocked: impl Fn() -> bool + Copy + 'static) -> View 
 pub fn main_screen() -> AnyElement {
     let ui = Ui::get();
     let menu = signal(false);
-    let tools = signal(false);
     let c = Chrome {
         menu,
         menu_reveal: reveal(menu, 0.18, 0.14),
-        tools_reveal: reveal(tools, 0.19, 0.16),
         pinned: signal(false),
         hovering: signal(false),
         menu_timer: signal(0),
-        tools,
-        tools_timer: signal(0),
     };
     let appearance = ui.observe(|a| (a.settings.theme, a.display_plan.app_scale_factor));
     let modal = ui.observe(|a| {
@@ -254,11 +233,9 @@ pub fn main_screen() -> AnyElement {
                     ] {
                         bind(key, msg);
                     }
-                    #[cfg(not(target_os = "macos"))]
-                    on_key("F8", move |_| c.tools.update(|v| *v = !*v));
                     let ui = Ui::get();
                     on_key("escape", move |_| {
-                        if c.menu.get_untracked() || c.tools.get_untracked() {
+                        if c.menu.get_untracked() {
                             c.close()
                         } else {
                             ui.send(Message::Navigate(ActivePane::Nodes))
