@@ -1443,15 +1443,7 @@ pub fn settings(s: Style) -> AnyElement {
             (I::PlugsConnectedDuotone, I::PlugsConnectedFill),
             |a| a.launch_on_startup,
             Message::ToggleLaunchOnStartup,
-        )))
-        .child(toggle(
-            s,
-            "自动检查更新",
-            "启动时静默检查新版本 · 校验 SHA-256 后更新",
-            (I::ArrowsClockwiseDuotone, I::CloudArrowDownFill),
-            |a| a.auto_check_updates,
-            Message::ToggleAutoCheckUpdates,
-        ));
+        )));
     #[cfg(windows)]
     let body = body.child(service)
         .child(dynamic(move || {

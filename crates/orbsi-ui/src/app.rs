@@ -474,16 +474,7 @@ impl OrbsiApp {
         if !reconnect {
             app.perform(async move { engine.cleanup_orphan_helper_core().await }, |_| Message::Noop);
         }
-        if auto_updates {
-            let delay = if std::env::var_os("ORBSI_UPDATE_FEED").is_some() {
-                Duration::from_millis(600)
-            } else {
-                Duration::from_secs(15)
-            };
-            app.perform(async move { tokio::time::sleep(delay).await }, |_| {
-                Message::CheckForUpdates(false)
-            });
-        }
+        let _ = auto_updates;
         Ok(app)
     }
     fn perform<F, T>(&self, job: F, finish: impl FnOnce(T) -> Message + 'static)
@@ -504,10 +495,7 @@ impl OrbsiApp {
         });
     }
     pub fn has_unskipped_update(&self) -> bool {
-        let Some((info, _)) = &self.update_available else {
-            return false;
-        };
-        self.update_state.skipped_version.as_deref() != Some(info.version.as_str())
+        false
     }
 
     pub(super) fn delay_progress(&self) -> Option<(u64, usize)> {

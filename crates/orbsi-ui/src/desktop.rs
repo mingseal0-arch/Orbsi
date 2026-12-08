@@ -111,13 +111,6 @@ pub fn Orbsi() -> impl IntoElement {
             set_timeout(Duration::from_secs(delay), refresh_ui.action(Message::RefreshDue(task)));
         }
     });
-    let updates = ui.observe(|a| a.settings.auto_check_updates);
-    let check = ui.action(Message::CheckForUpdates(false));
-    set_interval(Duration::from_secs(1800), move || {
-        if updates.get_untracked() {
-            check()
-        }
-    });
     let tick = ui.clone();
     let sampling = ui.observe(|a| (a.is_connected(), a.mini));
     effect(move || {
