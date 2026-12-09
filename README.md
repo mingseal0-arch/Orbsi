@@ -21,32 +21,11 @@
 
 前往 [Releases](https://github.com/mingseal0-arch/Orbsi/releases) 页面直接下载最新的 **`T.exe`** 运行即可。
 
-## 仓库描述建议（GitHub About）
-
-```text
-T — 轻量级 Windows 单文件纯 TUN 代理客户端（Rust + Mihomo），内置自动拉取最新内核、进程级与域名分流、双层 DNS、Kill Switch 防泄露、实时连接与 DNS 排查及全局快捷键。
-```
-
-## 目录结构
-
-```text
-.
-├── assets/               # T 矢量图标、生成 PNG/ICO 资源与 Phosphor 图标库
-├── core/                 # core-manifest.json（记录 Mihomo 内核版本与 SHA-256）
-├── crates/
-│   ├── orbsi-core/       # 订阅解析、全局/进程分流规则、纯 TUN 配置生成、Mihomo 管理与内核更新
-│   ├── orbsi-helper/     # Windows LocalSystem TUN 权限助手服务 (T-helper.exe)
-│   └── orbsi-ui/         # Native Shell 原生 Rust 界面、悬浮网速条、托盘与全局快捷键 (T.exe)
-├── installer/            # Inno Setup 6 安装包脚本
-├── scripts/              # 测试与发布打包脚本
-└── tools/gen-icons/      # T 图标资源生成工具
-```
-
 ## GitHub Actions 自动构建与 Release
 
 工作流 [build-windows.yml](.github/workflows/build-windows.yml) 会在每次推送到仓库时自动执行：
-1. 生成最新 `T` 图标资源（`tools/gen-icons`）；
-2. 运行 `orbsi-core` 单元测试；
+1. 生成最新 `T` 图标资源；
+2. 运行核心单元测试；
 3. 编译 `T-helper.exe` 并自动拉取最新稳定版 `Mihomo` 内核；
 4. 内嵌打包为单文件 `T.exe`，上传至 Actions 产物 `T-Windows-x64` 并自动更新 **GitHub Release**。
 
