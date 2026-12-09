@@ -1,5 +1,5 @@
 use crate::{
-    app::{ActivePane, DnsKind, Message},
+    app::{ActivePane, ConnSort, DnsKind, Message},
     controls::{Style, layer, spacer},
     desktop::Ui,
     format::{format_bytes, format_delay, subscription_expiry, subscription_quota, truncate_visual},
@@ -179,6 +179,7 @@ pub fn nodes(s: Style) -> AnyElement {
             a.loading_initial,
             a.nodes.iter().any(|n| n.delay_ms.is_some()),
             a.sort_by_delay,
+            a.settings.compact_nodes,
         )
     });
     let modes = [ProxyMode::Rule, ProxyMode::Global, ProxyMode::Direct];
@@ -258,7 +259,7 @@ pub fn nodes(s: Style) -> AnyElement {
                 .text_color(p.text_muted),
         );
     let sub = dynamic(move || {
-        let (name, n, progress, loading, delays, sort) = subhead.get();
+        let (name, n, progress, loading, delays, sort, compact) = subhead.get();
         let busy = progress.is_some();
         let title = match progress {
             Some((_, done)) => format!("测速中  {done}/{n}"),
@@ -282,6 +283,14 @@ pub fn nodes(s: Style) -> AnyElement {
                 (!busy).then_some(I::LightningFill),
                 progress.map_or(Message::StartDelayTest, |(id, _)| Message::CancelDelayTest(id)),
                 false,
+                n > 0,
+            ))
+            .child(chip(
+                s,
+                if compact { "标准" } else { "紧凑" },
+                None,
+                Message::ToggleCompactNodes,
+                compact,
                 n > 0,
             ))
             .child((delays && !busy).then(|| {
@@ -342,17 +351,24 @@ pub fn nodes(s: Style) -> AnyElement {
                     )
             },
         ))
-        .child(when(move || has.get(), move || node_list(s, count)))
+        .child({
+            let compact_sig = ui.observe(|a| a.settings.compact_nodes);
+            dynamic(move || {
+                let is_compact = compact_sig.get();
+                has.get().then(|| node_list(s, count, is_compact))
+            })
+        })
         .into_element()
 }
-fn node_list(s: Style, count: Memo<usize>) -> View {
+fn node_list(s: Style, count: Memo<usize>, compact_now: bool) -> View {
     let ui = Ui::get();
     let p = s.pal;
+    let row_px = if compact_now { 34. } else { 44. };
     // Fractional desktop row heights accumulate rounding error over thousands of rows.
     #[cfg(not(target_os = "android"))]
-    let row_height = px(s.p(44.).0.round());
+    let row_height = px(s.p(row_px).0.round());
     #[cfg(target_os = "android")]
-    let row_height = s.p(44.);
+    let row_height = s.p(row_px);
     let query = ui.observe(|a| a.node_query.clone());
     let nodes = ui.observe(|a| a.nodes.clone());
     let sort = ui.observe(|a| a.sort_by_delay);
@@ -567,9 +583,13 @@ pub fn connections(s: Style) -> AnyElement {
     let connected = ui.observe(|a| a.is_connected());
     let conns = ui.observe(|a| a.connections.clone());
     let query = ui.observe(|a| a.conn_query.clone());
+    let sort_mode = ui.observe(|a| a.conn_sort);
+    let dns_draft = ui.observe(|a| a.dns_query_draft.clone());
+    let dns_result = ui.observe(|a| a.dns_query_result.clone());
+    let dns_logs = ui.observe(|a| a.dns_logs.clone());
     let toolbar = s.row(6.).px(s.p(12.)).py(s.p(6.)).child(
         s.field(
-            "筛选连接（域名 / IP / 规则）…",
+            "筛选连接（域名 / IP / 进程 / 规则）…",
             query,
             Message::ConnSearchChanged,
             None,
@@ -585,6 +605,17 @@ pub fn connections(s: Style) -> AnyElement {
                 .child(s.image(I::XCircleFill, 14., p.text_muted))
         },
     ))
+    .child(dynamic(move || {
+        let mode = sort_mode.get();
+        chip(
+            s,
+            &format!("排序:{}", mode.label_zh()),
+            Some(I::SortAscendingDuotone),
+            Message::CycleConnSort,
+            false,
+            true,
+        )
+    }))
     .child(chip(
         s,
         "刷新",
@@ -601,40 +632,97 @@ pub fn connections(s: Style) -> AnyElement {
         false,
         true,
     ));
+    let dns_box = s
+        .card()
+        .px(s.p(9.))
+        .py(s.p(6.))
+        .gap(s.p(5.))
+        .child(
+            s.row(6.)
+                .justify_between()
+                .child(s.text("DNS 解析排查与内核日志", 12., p.text_primary, true))
+                .child(s.text("实时查询 Mihomo DNS 解析结果", 11., p.text_muted, false)),
+        )
+        .child(
+            s.row(6.)
+                .child(s.field(
+                    "输入域名测试 DNS 解析（如 google.com）…",
+                    dns_draft,
+                    Message::DnsQueryInputChanged,
+                    Some(Message::RunDnsQuery),
+                ))
+                .child(s.action("解析", None, Message::RunDnsQuery, 27., 12., false, true)),
+        )
+        .child(dynamic(move || {
+            dns_result
+                .get()
+                .map(|res| s.text(res, 11.5, p.text_secondary, false))
+        }))
+        .child(dynamic(move || {
+            let logs = dns_logs.get();
+            if logs.is_empty() {
+                return None;
+            }
+            let mut box_col = view().gap(s.p(2.));
+            for line in logs.into_iter().take(8) {
+                box_col = box_col.child(
+                    s.text(line, 10.5, p.text_muted, false)
+                        .number_of_lines(1),
+                );
+            }
+            Some(box_col)
+        }));
     let body = dynamic(move || {
         if !connected.get() {
-            return s
-                .card()
-                .px(s.p(12.))
-                .py(s.p(14.))
-                .items_center()
-                .child(s.text("开启 TUN 连接后即可查看实时连接", 12.5, p.text_muted, false))
+            return view()
+                .gap(s.p(8.))
+                .child(
+                    s.card()
+                        .px(s.p(12.))
+                        .py(s.p(14.))
+                        .items_center()
+                        .child(s.text("开启 TUN 连接后即可查看实时连接", 12.5, p.text_muted, false)),
+                )
+                .child(dns_box.clone())
                 .into_element();
         }
         let q = query.get().trim().to_ascii_lowercase();
-        let list: Vec<_> = conns
+        let mut list: Vec<_> = conns
             .get()
             .into_iter()
             .filter(|c| {
                 q.is_empty()
                     || c.target.to_ascii_lowercase().contains(&q)
                     || c.destination_ip.to_ascii_lowercase().contains(&q)
+                    || c.process.to_ascii_lowercase().contains(&q)
                     || c.rule.to_ascii_lowercase().contains(&q)
                     || c.chain.to_ascii_lowercase().contains(&q)
             })
             .collect();
+        match sort_mode.get() {
+            ConnSort::Traffic => list.sort_by(|a, b| (b.download + b.upload).cmp(&(a.download + a.upload))),
+            ConnSort::Download => list.sort_by(|a, b| b.download.cmp(&a.download)),
+            ConnSort::Upload => list.sort_by(|a, b| b.upload.cmp(&a.upload)),
+            ConnSort::Target => list.sort_by(|a, b| a.target.cmp(&b.target)),
+            ConnSort::Process => list.sort_by(|a, b| a.process.cmp(&b.process)),
+        }
         if list.is_empty() {
-            return s
-                .card()
-                .px(s.p(12.))
-                .py(s.p(14.))
-                .items_center()
-                .child(s.text("暂无匹配的活跃连接", 12.5, p.text_muted, false))
+            return view()
+                .gap(s.p(8.))
+                .child(
+                    s.card()
+                        .px(s.p(12.))
+                        .py(s.p(14.))
+                        .items_center()
+                        .child(s.text("暂无匹配的活跃连接", 12.5, p.text_muted, false)),
+                )
+                .child(dns_box.clone())
                 .into_element();
         }
         let mut col = view().gap(s.p(5.));
         for c in list {
             let target = c.target.clone();
+            let proc_name = c.process.clone();
             let id = c.id.clone();
             let proto = if c.destination_port.is_empty() {
                 c.network.clone()
@@ -642,11 +730,17 @@ pub fn connections(s: Style) -> AnyElement {
                 format!("{}:{}", c.network, c.destination_port)
             };
             let traffic = format!("↓ {}  ↑ {}", format_bytes(c.download), format_bytes(c.upload));
-            let meta = if c.chain.is_empty() {
-                c.rule.clone()
-            } else {
-                format!("{} · {}", c.rule, c.chain)
-            };
+            let mut meta_parts = Vec::new();
+            if !proc_name.is_empty() {
+                meta_parts.push(format!("[{proc_name}]"));
+            }
+            if !c.rule.is_empty() {
+                meta_parts.push(c.rule.clone());
+            }
+            if !c.chain.is_empty() {
+                meta_parts.push(c.chain.clone());
+            }
+            let meta = meta_parts.join(" · ");
             let row_card = s
                 .card()
                 .px(s.p(9.))
@@ -669,6 +763,19 @@ pub fn connections(s: Style) -> AnyElement {
                                 .flex_1()
                                 .number_of_lines(1),
                         )
+                        .child((!proc_name.is_empty()).then(|| {
+                            chip(
+                                s,
+                                "进程直连",
+                                None,
+                                Message::AddProcessRule {
+                                    direct: true,
+                                    name: Some(proc_name.clone()),
+                                },
+                                false,
+                                true,
+                            )
+                        }))
                         .child(chip(
                             s,
                             "直连",
@@ -698,7 +805,7 @@ pub fn connections(s: Style) -> AnyElement {
                 );
             col = col.child(row_card);
         }
-        col.into_element()
+        col.child(dns_box).into_element()
     });
     view()
         .flex_1()
@@ -1069,6 +1176,11 @@ pub fn settings(s: Style) -> AnyElement {
     let rule_test_result = ui.observe(|a| a.rule_test_result.clone());
     let direct_rules = ui.observe(|a| a.settings.direct_rules.clone());
     let proxy_rules = ui.observe(|a| a.settings.proxy_rules.clone());
+    let proc_draft = ui.observe(|a| a.process_rule_draft.clone());
+    let proc_direct_rules = ui.observe(|a| a.settings.process_direct_rules.clone());
+    let proc_proxy_rules = ui.observe(|a| a.settings.process_proxy_rules.clone());
+    let kill_switch_engaged = ui.observe(|a| a.kill_switch_engaged);
+    let hotkey = ui.observe(|a| a.settings.hotkey_toggle.clone());
     let direct_dns_draft = ui.observe(|a| a.direct_dns_draft.clone());
     let direct_dns = ui.observe(|a| a.settings.direct_dns.clone());
     let proxy_dns_draft = ui.observe(|a| a.proxy_dns_draft.clone());
@@ -1477,6 +1589,116 @@ pub fn settings(s: Style) -> AnyElement {
     #[cfg(not(target_os = "android"))]
     let body = body.child(zoom);
     let body = body
+        .child(
+            s.card()
+                .px(s.p(9.))
+                .py(s.p(6.))
+                .gap(s.p(5.))
+                .child(
+                    s.row(6.)
+                        .justify_between()
+                        .child(s.text("进程级分流规则", 12., p.text_primary, true))
+                        .child(s.text("按程序名强制直连或代理（如 chrome.exe）", 11., p.text_muted, false)),
+                )
+                .child(
+                    s.row(6.)
+                        .child(s.field(
+                            "输入进程名（如 qbittorrent.exe）…",
+                            proc_draft,
+                            Message::ProcessInputChanged,
+                            Some(Message::AddProcessRule {
+                                direct: true,
+                                name: None,
+                            }),
+                        ))
+                        .child(s.action(
+                            "直连",
+                            None,
+                            Message::AddProcessRule {
+                                direct: true,
+                                name: None,
+                            },
+                            27.,
+                            12.,
+                            true,
+                            true,
+                        ))
+                        .child(s.action(
+                            "代理",
+                            None,
+                            Message::AddProcessRule {
+                                direct: false,
+                                name: None,
+                            },
+                            27.,
+                            12.,
+                            false,
+                            true,
+                        )),
+                )
+                .child(dynamic(move || {
+                    let d_items = proc_direct_rules.get();
+                    let p_items = proc_proxy_rules.get();
+                    if d_items.is_empty() && p_items.is_empty() {
+                        return None;
+                    }
+                    let mut row = s.row(5.).flex_wrap();
+                    for item in d_items {
+                        let rm = item.clone();
+                        row = row.child(removable_chip(
+                            s,
+                            format!("直连 · {item}"),
+                            p.border,
+                            p.text_secondary,
+                            Message::RemoveProcessRule {
+                                direct: true,
+                                name: rm,
+                            },
+                        ));
+                    }
+                    for item in p_items {
+                        let rm = item.clone();
+                        row = row.child(removable_chip(
+                            s,
+                            format!("代理 · {item}"),
+                            p.accent,
+                            p.accent,
+                            Message::RemoveProcessRule {
+                                direct: false,
+                                name: rm,
+                            },
+                        ));
+                    }
+                    Some(row)
+                })),
+        )
+        .child(toggle(
+            s,
+            "断流保护（Kill Switch）",
+            "TUN 意外中断时阻断非局域网出站流量（系统级需管理员权限）",
+            (I::ShieldCheckDuotone, I::ShieldCheckFill),
+            |a| a.kill_switch,
+            Message::ToggleKillSwitch,
+        ))
+        .child(dynamic(move || {
+            kill_switch_engaged.get().then(|| {
+                s.card()
+                    .px(s.p(9.))
+                    .py(s.p(6.))
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(s.text("断流保护已触发，非局域网流量已阻断", 12., p.warning, true))
+                    .child(chip(
+                        s,
+                        "解除断流保护",
+                        None,
+                        Message::ReleaseKillSwitch,
+                        false,
+                        true,
+                    ))
+            })
+        }))
         .child(cfg!(windows).then(|| toggle(
             s,
             "开机静默自启",
@@ -1484,7 +1706,47 @@ pub fn settings(s: Style) -> AnyElement {
             (I::PlugsConnectedDuotone, I::PlugsConnectedFill),
             |a| a.launch_on_startup,
             Message::ToggleLaunchOnStartup,
-        )));
+        )))
+        .child(cfg!(windows).then(|| {
+            s.card()
+                .px(s.p(9.))
+                .py(s.p(6.))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    view()
+                        .gap(s.p(2.))
+                        .child(s.text("全局快捷键（切换连接）", 12., p.text_primary, true))
+                        .child(s.text("点击右侧按钮轮换：Ctrl+Alt+T / Alt+Shift+T / 关闭", 11., p.text_muted, false)),
+                )
+                .child(dynamic(move || {
+                    let label = hotkey.get().unwrap_or_else(|| "已关闭".to_string());
+                    chip(s, &label, None, Message::CycleHotkey, false, true)
+                }))
+        }))
+        .child(
+            s.card()
+                .px(s.p(9.))
+                .py(s.p(6.))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    view()
+                        .gap(s.p(2.))
+                        .child(s.text("一键诊断报告", 12., p.text_primary, true))
+                        .child(s.text("导出已脱敏的配置状态与内核日志", 11., p.text_muted, false)),
+                )
+                .child(chip(
+                    s,
+                    "导出报告",
+                    Some(I::FileCodeDuotone),
+                    Message::ExportDiagnostics,
+                    false,
+                    true,
+                )),
+        );
     #[cfg(windows)]
     let body = body.child(service)
         .child(dynamic(move || {

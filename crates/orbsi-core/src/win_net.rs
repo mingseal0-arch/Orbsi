@@ -453,6 +453,57 @@ pub fn has_operational_physical_nic() -> bool {
     true
 }
 
+/// Enables or disables the Windows Firewall Kill Switch rule (`T-KillSwitch-Block`)
+/// blocking non-LAN outbound traffic when the TUN tunnel drops unexpectedly.
+/// Requires administrator privileges (or returns a descriptive error if not elevated).
+#[cfg(windows)]
+pub fn set_kill_switch_firewall(enable: bool) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const RULE_NAME: &str = "T-KillSwitch-Block";
+
+    // Always clean up any previous rule first so state stays idempotent.
+    let _ = std::process::Command::new("netsh")
+        .args(["advfirewall", "firewall", "delete", "rule", &format!("name={RULE_NAME}")])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+
+    if !enable {
+        return Ok(());
+    }
+    if !is_process_elevated() {
+        return Err("系统级防火墙断流保护需要管理员权限运行（已启用应用内断线告警与自动重连兜底）".to_string());
+    }
+
+    // Block outbound traffic to non-LAN/non-loopback public ranges while keeping LAN & local helper reachable.
+    let out = std::process::Command::new("netsh")
+        .args([
+            "advfirewall",
+            "firewall",
+            "add",
+            "rule",
+            &format!("name={RULE_NAME}"),
+            "dir=out",
+            "action=block",
+            "remoteip=1.0.0.0-9.255.255.255,11.0.0.0-126.255.255.255,128.0.0.0-172.15.255.255,172.32.0.0-192.167.255.255,192.169.0.0-223.255.255.255",
+            "enable=yes",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("执行 netsh 失败: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        return Err(format!("添加防火墙断流规则失败: {}{}", stdout.trim(), stderr.trim()));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn set_kill_switch_firewall(_enable: bool) -> Result<(), String> {
+    Ok(())
+}
+
 #[cfg(windows)]
 fn to_wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()

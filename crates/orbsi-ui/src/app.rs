@@ -10,18 +10,11 @@ use orbsi_core::mihomo::{FetchedSubscription, ProxyEngine, TrafficSample};
 use orbsi_core::parser::{
     is_info_placeholder_node, looks_like_proxy_uri_list,
 };
-use orbsi_core::updater::{
-    CheckOutcome, InstallKind, ReleaseAsset, ReleaseInfo, UpdateState, check_for_update,
-    detect_install_kind, download_and_verify_asset, launch_prepared_update, package_target_path,
-    startup_post_update_check,
-};
 use orbsi_core::win_net::{
     HelperServiceState, detect_system_proxy_warning, query_helper_state,
 };
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 #[cfg(windows)]
 use crate::file_dialog::pick_local_yaml_file;
@@ -35,6 +28,36 @@ pub const MAIN_WINDOW_TITLE: &str = "T";
 pub const MINI_WINDOW_TITLE: &str = "T · 网速";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const SITE_URL: &str = "https://github.com/mingseal0-arch/Orbsi";
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnSort {
+    Traffic,
+    Upload,
+    Download,
+    Target,
+    Process,
+}
+
+impl ConnSort {
+    pub fn label_zh(self) -> &'static str {
+        match self {
+            Self::Traffic => "总流量",
+            Self::Upload => "上传",
+            Self::Download => "下载",
+            Self::Target => "目标",
+            Self::Process => "进程",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            Self::Traffic => Self::Download,
+            Self::Download => Self::Upload,
+            Self::Upload => Self::Target,
+            Self::Target => Self::Process,
+            Self::Process => Self::Traffic,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DnsKind {
     Direct,
@@ -67,13 +90,6 @@ pub(super) enum ConnState {
     Connecting,
     Connected { core_version: String },
     Error(String),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum UpdateStage {
-    Idle,
-    Downloading { received: u64, total: u64 },
-    Installing,
 }
 
 #[cfg(target_os = "android")]
@@ -168,6 +184,19 @@ pub enum Message {
     RemoveProxyRule(String),
     ConnSearchChanged(String),
     ClearConnSearch,
+    CycleConnSort,
+    DnsQueryInputChanged(String),
+    RunDnsQuery,
+    DnsQueryDone(Result<Vec<String>, String>),
+    ProcessInputChanged(String),
+    AddProcessRule { direct: bool, name: Option<String> },
+    RemoveProcessRule { direct: bool, name: String },
+    ToggleKillSwitch,
+    ReleaseKillSwitch,
+    ToggleCompactNodes,
+    CycleHotkey,
+    HotkeyToggle,
+    ExportDiagnostics,
     RefreshConnections,
     ConnectionsLoaded(u64, Result<Vec<orbsi_core::mihomo::ActiveConnection>, String>),
     CloseConnection(String),
@@ -192,25 +221,7 @@ pub enum Message {
     OpenDisclaimerPreview,
     CloseDisclaimerPreview,
     ToggleLaunchOnStartup,
-    ToggleAutoCheckUpdates,
     OpenExternalUrl(&'static str),
-    CheckForUpdates(bool),
-    UpdateCheckDone {
-        manual: bool,
-        result: Result<CheckOutcome, String>,
-    },
-    StartUpdateDownload,
-    CancelUpdateDownload,
-    UpdateProgressTick,
-    UpdateDownloadDone {
-        version: String,
-        result: Result<PathBuf, String>,
-    },
-    UpdateHandoffReady {
-        version: String,
-        package_path: PathBuf,
-    },
-    SkipAvailableUpdate,
     ToggleThemeQuick,
     CycleUiScale,
     SetScale(Option<u16>),
@@ -336,6 +347,12 @@ pub struct OrbsiApp {
     pub(super) node_query: String,
     pub(super) connections: Vec<orbsi_core::mihomo::ActiveConnection>,
     pub(super) conn_query: String,
+    pub(super) conn_sort: ConnSort,
+    pub(super) dns_query_draft: String,
+    pub(super) dns_query_result: Option<String>,
+    pub(super) dns_logs: Vec<String>,
+    pub(super) process_rule_draft: String,
+    pub(super) kill_switch_engaged: bool,
     connections_in_flight: bool,
     pub(super) sort_by_delay: bool,
     pub(super) speed_down_bps: u64,
@@ -348,15 +365,6 @@ pub struct OrbsiApp {
     pub(super) mini_history: VecDeque<u64>,
     pub(super) mini_up_bps: u64,
     pub(super) disclaimer_preview_open: bool,
-    pub(super) install_kind: InstallKind,
-    update_state: UpdateState,
-    pub(super) update_checking: bool,
-    pub(super) update_available: Option<(ReleaseInfo, Option<ReleaseAsset>)>,
-    pub(super) update_error: Option<String>,
-    pub(super) update_status_msg: Option<String>,
-    pub(super) update_stage: UpdateStage,
-    update_cancel: Option<Arc<AtomicBool>>,
-    update_progress_shared: Arc<(AtomicU64, AtomicU64)>,
     pub(super) tutorial_step: Option<u8>,
     traffic_miss_count: u32,
 }
@@ -390,11 +398,7 @@ impl OrbsiApp {
 
         let display_plan = display_plan(settings.ui_scale_percent);
         let tutorial_step = None;
-        let install_kind = detect_install_kind(&paths);
-        let startup_banner =
-            startup_post_update_check(&paths, APP_VERSION).map(|n| (n.is_error, n.message));
-        let update_state = UpdateState::load(&paths);
-        let auto_updates = settings.auto_check_updates;
+        let startup_banner: Option<(bool, String)> = None;
         let _ = paths.ensure_global_rules_file();
         let app = Self {
             tx,
@@ -430,6 +434,12 @@ impl OrbsiApp {
             node_query: String::new(),
             connections: Vec::new(),
             conn_query: String::new(),
+            conn_sort: ConnSort::Traffic,
+            dns_query_draft: String::new(),
+            dns_query_result: None,
+            dns_logs: Vec::new(),
+            process_rule_draft: String::new(),
+            kill_switch_engaged: false,
             connections_in_flight: false,
             sort_by_delay: false,
             speed_down_bps: 0,
@@ -442,15 +452,6 @@ impl OrbsiApp {
             mini_history: VecDeque::from(vec![0; 24]),
             mini_up_bps: 0,
             disclaimer_preview_open: false,
-            install_kind,
-            update_state,
-            update_checking: false,
-            update_available: None,
-            update_error: None,
-            update_status_msg: None,
-            update_stage: UpdateStage::Idle,
-            update_cancel: None,
-            update_progress_shared: Arc::new((AtomicU64::new(0), AtomicU64::new(0))),
             tutorial_step,
             traffic_miss_count: 0,
 
@@ -491,7 +492,8 @@ impl OrbsiApp {
         if !reconnect {
             app.perform(async move { engine.cleanup_orphan_helper_core().await }, |_| Message::Noop);
         }
-        let _ = auto_updates;
+        #[cfg(windows)]
+        window_win::start_global_hotkey_listener(app.tx.clone(), app.settings.hotkey_toggle.clone());
         Ok(app)
     }
     fn perform<F, T>(&self, job: F, finish: impl FnOnce(T) -> Message + 'static)
@@ -705,6 +707,10 @@ impl OrbsiApp {
                 if self.quitting {
                     return;
                 }
+                if self.kill_switch_engaged {
+                    self.kill_switch_engaged = false;
+                    let _ = orbsi_core::win_net::set_kill_switch_firewall(false);
+                }
                 self.quitting = true;
                 self.batch_probe.invalidate();
                 let engine = self.engine.clone();
@@ -791,6 +797,10 @@ impl OrbsiApp {
                 }
             }
             Message::ToggleConnect => {
+                if self.kill_switch_engaged {
+                    self.kill_switch_engaged = false;
+                    let _ = orbsi_core::win_net::set_kill_switch_firewall(false);
+                }
                 // Clicking Earth while connecting cancels cleanly instead of stranding the user!
                 if self.is_connecting() || self.is_connected() {
                     return self.start_disconnect();
@@ -1423,11 +1433,124 @@ impl OrbsiApp {
             Message::ClearConnSearch => {
                 self.conn_query.clear();
             }
+            Message::CycleConnSort => {
+                self.conn_sort = self.conn_sort.next();
+            }
+            Message::DnsQueryInputChanged(v) => {
+                if v.trim().is_empty() {
+                    self.dns_query_result = None;
+                }
+                self.dns_query_draft = v;
+            }
+            Message::RunDnsQuery => {
+                let domain = self.dns_query_draft.trim().to_string();
+                let engine = self.engine.clone();
+                self.dns_query_result = Some("正在查询…".to_string());
+                self.perform(
+                    async move { engine.query_dns(&domain).await },
+                    Message::DnsQueryDone,
+                );
+            }
+            Message::DnsQueryDone(res) => {
+                self.dns_query_result = Some(match res {
+                    Ok(ips) => format!("解析结果：{}", ips.join(", ")),
+                    Err(e) => e,
+                });
+            }
+            Message::ProcessInputChanged(v) => {
+                self.process_rule_draft = v;
+            }
+            Message::AddProcessRule { direct, name } => {
+                let raw = name.unwrap_or_else(|| self.process_rule_draft.clone());
+                match orbsi_core::global_rules::normalize_process_name(&raw) {
+                    Ok(proc_name) => {
+                        if direct {
+                            self.settings.process_proxy_rules.retain(|x| !x.eq_ignore_ascii_case(&proc_name));
+                            if !self.settings.process_direct_rules.iter().any(|x| x.eq_ignore_ascii_case(&proc_name)) {
+                                self.settings.process_direct_rules.push(proc_name.clone());
+                            }
+                        } else {
+                            self.settings.process_direct_rules.retain(|x| !x.eq_ignore_ascii_case(&proc_name));
+                            if !self.settings.process_proxy_rules.iter().any(|x| x.eq_ignore_ascii_case(&proc_name)) {
+                                self.settings.process_proxy_rules.push(proc_name.clone());
+                            }
+                        }
+                        self.process_rule_draft.clear();
+                        self.save_settings_quiet();
+                        self.banner_msg = Some((
+                            false,
+                            format!("已添加进程{}规则：{}", if direct { "直连" } else { "代理" }, proc_name),
+                        ));
+                        self.reconnect_if_active();
+                    }
+                    Err(e) => self.banner_msg = Some((true, e)),
+                }
+            }
+            Message::RemoveProcessRule { direct, name } => {
+                if direct {
+                    self.settings.process_direct_rules.retain(|x| !x.eq_ignore_ascii_case(&name));
+                } else {
+                    self.settings.process_proxy_rules.retain(|x| !x.eq_ignore_ascii_case(&name));
+                }
+                self.save_settings_quiet();
+                self.reconnect_if_active();
+            }
+            Message::ToggleKillSwitch => {
+                self.settings.kill_switch = !self.settings.kill_switch;
+                if !self.settings.kill_switch && self.kill_switch_engaged {
+                    self.kill_switch_engaged = false;
+                    let _ = orbsi_core::win_net::set_kill_switch_firewall(false);
+                }
+                self.save_settings_quiet();
+            }
+            Message::ReleaseKillSwitch => {
+                self.kill_switch_engaged = false;
+                match orbsi_core::win_net::set_kill_switch_firewall(false) {
+                    Ok(()) => self.banner_msg = Some((false, "已解除断流保护".to_string())),
+                    Err(e) => self.banner_msg = Some((true, e)),
+                }
+            }
+            Message::ToggleCompactNodes => {
+                self.settings.compact_nodes = !self.settings.compact_nodes;
+                self.save_settings_quiet();
+            }
+            Message::CycleHotkey => {
+                let next = match self.settings.hotkey_toggle.as_deref() {
+                    Some("Ctrl+Alt+T") => Some("Alt+Shift+T".to_string()),
+                    Some("Alt+Shift+T") => None,
+                    _ => Some("Ctrl+Alt+T".to_string()),
+                };
+                self.settings.hotkey_toggle = next.clone();
+                #[cfg(windows)]
+                window_win::set_global_hotkey(next.as_deref());
+                self.save_settings_quiet();
+            }
+            Message::HotkeyToggle => {
+                self.update(Message::ToggleConnect);
+            }
+            Message::ExportDiagnostics => {
+                let status = match &self.conn {
+                    ConnState::Connected { core_version } => format!("已连接 ({core_version})"),
+                    ConnState::Connecting => "连接中".to_string(),
+                    ConnState::Disconnected => "未连接".to_string(),
+                    ConnState::Error(e) => format!("异常 ({e})"),
+                };
+                match orbsi_core::mihomo::export_diagnostics_report(&self.paths, &self.settings, &status) {
+                    Ok(path) => {
+                        self.banner_msg = Some((false, format!("已导出诊断报告：{}", path.display())));
+                        #[cfg(windows)]
+                        window_win::open_external_url(&path.to_string_lossy());
+                    }
+                    Err(e) => self.banner_msg = Some((true, e)),
+                }
+            }
             Message::RefreshConnections => {
                 if self.is_connected() {
                     self.refresh_connections();
+                    self.dns_logs = orbsi_core::mihomo::read_recent_dns_logs(&self.paths);
                 } else {
                     self.connections.clear();
+                    self.dns_logs.clear();
                 }
             }
             Message::ConnectionsLoaded(generation, result) => {
@@ -1615,206 +1738,11 @@ impl OrbsiApp {
                     self.save_settings_quiet();
                 }
             }
-            Message::ToggleAutoCheckUpdates => {
-                self.settings.auto_check_updates = !self.settings.auto_check_updates;
-                self.save_settings_quiet();
-            }
             Message::OpenExternalUrl(url) => {
                 #[cfg(windows)]
                 window_win::open_external_url(url);
                 #[cfg(not(windows))]
                 spawn(async move { let _ = nsh_core::element::open_url(url).await; });
-            }
-            Message::CheckForUpdates(manual) => {
-                if self.update_checking || self.update_stage != UpdateStage::Idle {
-                    return;
-                }
-                self.update_checking = true;
-                if manual {
-                    self.update_error = None;
-                    self.update_status_msg = Some("正在检查更新…".to_string());
-                }
-                let kind = self.install_kind;
-                let etag = if manual {
-                    None
-                } else {
-                    self.update_state.etag.clone()
-                };
-                self.perform(
-                    async move { check_for_update(APP_VERSION, kind, etag.as_deref()).await },
-                    move |result| Message::UpdateCheckDone { manual, result },
-                )
-            }
-            Message::UpdateCheckDone { manual, result } => {
-                self.update_checking = false;
-                self.update_state.last_checked_secs = now_epoch_secs();
-                match result {
-                    Ok(CheckOutcome::NotModified) => {
-                        if manual {
-                            self.update_status_msg = Some(format!("已是最新版本 v{APP_VERSION}"));
-                        }
-                    }
-                    Ok(CheckOutcome::UpToDate { etag }) => {
-                        if etag.is_some() {
-                            self.update_state.etag = etag;
-                        }
-                        self.update_available = None;
-                        self.update_error = None;
-                        if manual {
-                            self.update_status_msg = Some(format!("已是最新版本 v{APP_VERSION}"));
-                        }
-                        let _ = self.update_state.save(&self.paths);
-                    }
-                    Ok(CheckOutcome::UpdateAvailable {
-                        release,
-                        asset,
-                        etag,
-                    }) => {
-                        if etag.is_some() {
-                            self.update_state.etag = etag;
-                        }
-                        if manual
-                            && self.update_state.skipped_version.as_deref()
-                                == Some(release.version.as_str())
-                        {
-                            self.update_state.skipped_version = None;
-                        }
-                        self.update_error = None;
-                        self.update_status_msg = None;
-                        self.update_available = Some((release, asset));
-                        let _ = self.update_state.save(&self.paths);
-                    }
-                    Err(e) => {
-                        if manual {
-                            self.update_status_msg = None;
-                            self.update_error = Some(e);
-                        }
-                    }
-                }
-            }
-            Message::StartUpdateDownload => {
-                if self.update_stage != UpdateStage::Idle {
-                    return;
-                }
-                let Some((release, maybe_asset)) = self.update_available.clone() else {
-                    return;
-                };
-                let Some(asset) = maybe_asset else {
-                    #[cfg(windows)]
-                    window_win::open_external_url(&release.page_url);
-                    #[cfg(not(windows))]
-                    { let url = release.page_url.clone(); spawn(async move { let _ = nsh_core::element::open_url(url).await; }); }
-                    return;
-                };
-                if !self.install_kind.can_self_update() {
-                    #[cfg(windows)]
-                    window_win::open_external_url(&release.page_url);
-                    #[cfg(not(windows))]
-                    { let url = release.page_url.clone(); spawn(async move { let _ = nsh_core::element::open_url(url).await; }); }
-                    return;
-                }
-
-                let target = package_target_path(&self.paths, &release.version, self.install_kind);
-                let cancel = Arc::new(AtomicBool::new(false));
-                self.update_cancel = Some(cancel.clone());
-                self.update_progress_shared.0.store(0, Ordering::Relaxed);
-                self.update_progress_shared
-                    .1
-                    .store(asset.size, Ordering::Relaxed);
-                self.update_stage = UpdateStage::Downloading {
-                    received: 0,
-                    total: asset.size,
-                };
-                self.update_error = None;
-                self.update_status_msg = Some("正在下载并校验更新包…".to_string());
-
-                let shared = self.update_progress_shared.clone();
-                let ver = release.version.clone();
-                self.perform(
-                    async move {
-                        download_and_verify_asset(&asset, &target, cancel, |rec, tot| {
-                            shared.0.store(rec, Ordering::Relaxed);
-                            shared.1.store(tot, Ordering::Relaxed);
-                        })
-                        .await
-                    },
-                    move |result| Message::UpdateDownloadDone {
-                        version: ver,
-                        result,
-                    },
-                )
-            }
-            Message::CancelUpdateDownload => {
-                if let Some(flag) = &self.update_cancel {
-                    flag.store(true, Ordering::Relaxed);
-                }
-                self.update_stage = UpdateStage::Idle;
-                self.update_cancel = None;
-                self.update_status_msg = Some("已取消下载".to_string());
-            }
-            Message::UpdateProgressTick => {
-                if matches!(self.update_stage, UpdateStage::Downloading { .. }) {
-                    let rec = self.update_progress_shared.0.load(Ordering::Relaxed);
-                    let tot = self.update_progress_shared.1.load(Ordering::Relaxed);
-                    self.update_stage = UpdateStage::Downloading {
-                        received: rec,
-                        total: tot,
-                    };
-                }
-            }
-            Message::UpdateDownloadDone { version, result } => {
-                self.update_cancel = None;
-                match result {
-                    Ok(package_path) => {
-                        self.update_stage = UpdateStage::Installing;
-                        self.update_error = None;
-                        self.update_status_msg = Some("校验通过，正在准备重启更新…".to_string());
-                        let engine = self.engine.clone();
-                        let operation = engine.reserve_tun_operation();
-                        self.perform(
-                            async move {
-                                engine.stop_reserved_tun(operation).await;
-                                (version, package_path)
-                            },
-                            |(version, package_path)| Message::UpdateHandoffReady {
-                                version,
-                                package_path,
-                            },
-                        )
-                    }
-                    Err(e) => {
-                        self.update_stage = UpdateStage::Idle;
-                        self.update_status_msg = None;
-                        self.update_error = Some(e);
-                    }
-                }
-            }
-            Message::UpdateHandoffReady {
-                version,
-                package_path,
-            } => {
-                match launch_prepared_update(
-                    &self.paths,
-                    self.install_kind,
-                    &version,
-                    &package_path,
-                ) {
-                    Ok(()) => nsh_core::element::desktop::quit(),
-                    Err(e) => {
-                        self.update_stage = UpdateStage::Idle;
-                        self.update_status_msg = None;
-                        self.update_error = Some(e);
-                    }
-                }
-            }
-            Message::SkipAvailableUpdate => {
-                if let Some((info, _)) = &self.update_available {
-                    self.update_state.skipped_version = Some(info.version.clone());
-                    let _ = self.update_state.save(&self.paths);
-                }
-                self.update_available = None;
-                self.update_error = None;
-                self.update_status_msg = None;
             }
             Message::SetTheme(theme) => {
                 self.settings.theme = theme;
@@ -1961,6 +1889,14 @@ impl OrbsiApp {
                     self.traffic_pending = false;
                     self.settle_mode_preference();
                     self.new_connection_generation();
+                    if self.settings.kill_switch {
+                        self.kill_switch_engaged = true;
+                        let fw_msg = match orbsi_core::win_net::set_kill_switch_firewall(true) {
+                            Ok(()) => "已触发断流保护（已阻断非局域网出站流量）".to_string(),
+                            Err(e) => e,
+                        };
+                        self.banner_msg = Some((true, fw_msg));
+                    }
                     self.conn = ConnState::Error(
                         "Mihomo 内核意外退出，已清理并释放 TUN 网卡".to_string(),
                     );

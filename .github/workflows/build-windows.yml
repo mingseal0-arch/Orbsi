@@ -37,4 +37,3 @@ jobs:
           path: |
             target/release/orbsi.exe
             target/release/orbsi-helper.exe
-            target/release/orbsi-updater.exe

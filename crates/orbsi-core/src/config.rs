@@ -128,13 +128,25 @@ pub struct AppSettings {
     /// Whether Orbsi launches silently to the system tray on Windows sign-in (`--autostart`).
     #[serde(default)]
     pub launch_on_startup: bool,
-    /// Whether TUN was actively connected before Orbsi exited / Windows shut down;
+    /// Whether TUN was actively connected before T exited / Windows shut down;
     /// automatically restored on `--autostart` once the helper service and NIC are ready.
     #[serde(default)]
     pub last_connected: bool,
-    /// Whether Orbsi checks for newer releases automatically.
-    #[serde(default = "default_true")]
-    pub auto_check_updates: bool,
+    /// User-configured process names (e.g. `chrome.exe`) forced to `DIRECT`.
+    #[serde(default)]
+    pub process_direct_rules: Vec<String>,
+    /// User-configured process names (e.g. `telegram.exe`) forced to `PROXY`.
+    #[serde(default)]
+    pub process_proxy_rules: Vec<String>,
+    /// Block non-LAN outbound traffic via Windows Firewall if TUN drops unexpectedly.
+    #[serde(default)]
+    pub kill_switch: bool,
+    /// Render node rows in compact single-line density.
+    #[serde(default)]
+    pub compact_nodes: bool,
+    /// Global hotkey string (e.g. `"Ctrl+Alt+T"`) to toggle TUN connection.
+    #[serde(default)]
+    pub hotkey_toggle: Option<String>,
     #[serde(default)]
     pub active_profile_id: Option<String>,
     #[serde(default)]
@@ -169,7 +181,11 @@ impl Default for AppSettings {
             onboarding_done: false,
             launch_on_startup: false,
             last_connected: false,
-            auto_check_updates: true,
+            process_direct_rules: Vec::new(),
+            process_proxy_rules: Vec::new(),
+            kill_switch: false,
+            compact_nodes: false,
+            hotkey_toggle: Some("Ctrl+Alt+T".to_string()),
             active_profile_id: None,
             selected_node: None,
         }

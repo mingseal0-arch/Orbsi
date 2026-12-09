@@ -2,7 +2,6 @@
 members = [
   "crates/orbsi-core",
   "crates/orbsi-helper",
-  "crates/orbsi-updater",
   "crates/orbsi-ui",
 ]
 exclude = ["tools/gen-icons"]

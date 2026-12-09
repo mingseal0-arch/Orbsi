@@ -1,4 +1,4 @@
-use crate::app::{MAIN_WINDOW_TITLE, MINI_WINDOW_TITLE, Message, OrbsiApp, UpdateStage};
+use crate::app::{MAIN_WINDOW_TITLE, MINI_WINDOW_TITLE, Message, OrbsiApp};
 use crate::{screens, window_plan};
 use nsh_core::{
     desktop::{
@@ -126,16 +126,6 @@ pub fn Orbsi() -> impl IntoElement {
                 } else {
                     Message::MiniSpeedPollTick
                 }),
-            );
-        }
-    });
-    let downloading = ui.observe(|a| matches!(a.update_stage, UpdateStage::Downloading { .. }));
-    let progress = ui.clone();
-    effect(move || {
-        if downloading.get() {
-            set_interval(
-                Duration::from_millis(200),
-                progress.action(Message::UpdateProgressTick),
             );
         }
     });

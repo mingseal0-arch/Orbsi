@@ -6,7 +6,6 @@ pub mod mihomo;
 pub mod parser;
 pub mod providers;
 mod rule_bundle;
-pub mod updater;
 pub mod win_net;
 
 #[cfg(target_os = "macos")]

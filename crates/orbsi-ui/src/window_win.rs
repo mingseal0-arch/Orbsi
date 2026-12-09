@@ -374,7 +374,8 @@ pub fn acquire_single_instance(
 }
 
 const AUTOSTART_RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-const AUTOSTART_VALUE_NAME: &str = "Orbsi";
+const AUTOSTART_VALUE_NAME: &str = "T";
+const LEGACY_AUTOSTART_VALUE_NAME: &str = "Orbsi";
 
 /// Returns whether `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Orbsi` is registered.
 pub fn is_autostart_enabled() -> bool {
@@ -389,6 +390,10 @@ pub fn is_autostart_enabled() -> bool {
         .chain(std::iter::once(0))
         .collect();
     let val_name: Vec<u16> = AUTOSTART_VALUE_NAME
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let legacy_name: Vec<u16> = LEGACY_AUTOSTART_VALUE_NAME
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
@@ -415,7 +420,16 @@ pub fn is_autostart_enabled() -> bool {
             None,
             Some(&mut byte_len),
         )
-        .is_ok();
+        .is_ok()
+            || RegQueryValueExW(
+                hkey,
+                PCWSTR(legacy_name.as_ptr()),
+                None,
+                Some(&mut val_type),
+                None,
+                Some(&mut byte_len),
+            )
+            .is_ok();
         let _ = RegCloseKey(hkey);
         ok && val_type == REG_SZ && byte_len > 2
     }
@@ -450,6 +464,11 @@ pub fn set_autostart_enabled(enable: bool) -> Result<(), String> {
         .ok()
         .map_err(|e| format!("打开开机自启注册表项失败: {e}"))?;
 
+        let legacy_name: Vec<u16> = LEGACY_AUTOSTART_VALUE_NAME
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let _ = RegDeleteValueW(hkey, PCWSTR(legacy_name.as_ptr()));
         let result = if enable {
             let exe = std::env::current_exe().map_err(|e| format!("定位当前程序路径失败: {e}"))?;
             let cmd = format!("\"{}\" --autostart", exe.display());
@@ -479,6 +498,87 @@ pub fn set_autostart_enabled(enable: bool) -> Result<(), String> {
         let _ = RegCloseKey(hkey);
         result
     }
+}
+
+static HOTKEY_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static HOTKEY_SPEC: std::sync::OnceLock<std::sync::Mutex<Option<String>>> =
+    std::sync::OnceLock::new();
+
+pub fn set_global_hotkey(spec: Option<&str>) {
+    let lock = HOTKEY_SPEC.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(mut guard) = lock.lock() {
+        *guard = spec.map(|s| s.to_string());
+    }
+    HOTKEY_GEN.fetch_add(1, std::sync::atomic::Ordering::Release);
+}
+
+fn parse_hotkey_spec(spec: &str) -> Option<(u32, u32)> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
+    };
+    let mut mods = MOD_NOREPEAT.0;
+    let mut vk: Option<u32> = None;
+    for part in spec.split('+').map(|s| s.trim().to_ascii_uppercase()) {
+        match part.as_str() {
+            "CTRL" | "CONTROL" => mods |= MOD_CONTROL.0,
+            "ALT" => mods |= MOD_ALT.0,
+            "SHIFT" => mods |= MOD_SHIFT.0,
+            s if s.len() == 1 => {
+                let b = s.as_bytes()[0];
+                if b.is_ascii_alphanumeric() {
+                    vk = Some(b as u32);
+                }
+            }
+            _ => {}
+        }
+    }
+    vk.map(|k| (mods, k))
+}
+
+pub fn start_global_hotkey_listener(
+    tx: tokio::sync::mpsc::UnboundedSender<crate::app::Message>,
+    initial: Option<String>,
+) {
+    set_global_hotkey(initial.as_deref());
+    std::thread::spawn(move || {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            HOT_KEY_MODIFIERS, RegisterHotKey, UnregisterHotKey,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, WM_HOTKEY};
+
+        let mut applied_gen = 0u64;
+        let mut registered = false;
+        loop {
+            let cur_gen = HOTKEY_GEN.load(std::sync::atomic::Ordering::Acquire);
+            if cur_gen != applied_gen {
+                applied_gen = cur_gen;
+                if registered {
+                    unsafe {
+                        let _ = UnregisterHotKey(None, 1);
+                    }
+                    registered = false;
+                }
+                let spec = HOTKEY_SPEC
+                    .get()
+                    .and_then(|m| m.lock().ok().and_then(|g| g.clone()));
+                if let Some((mods, vk)) = spec.as_deref().and_then(parse_hotkey_spec) {
+                    unsafe {
+                        registered =
+                            RegisterHotKey(None, 1, HOT_KEY_MODIFIERS(mods), vk).is_ok();
+                    }
+                }
+            }
+            let mut msg = MSG::default();
+            unsafe {
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    if msg.message == WM_HOTKEY && msg.wParam.0 == 1 {
+                        let _ = tx.send(crate::app::Message::HotkeyToggle);
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(80));
+        }
+    });
 }
 pub fn move_window_to(hwnd_raw: isize, x: i32, y: i32) {
     use windows::Win32::UI::WindowsAndMessaging::{

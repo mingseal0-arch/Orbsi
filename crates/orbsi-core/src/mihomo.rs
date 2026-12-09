@@ -75,6 +75,7 @@ pub struct ActiveConnection {
     pub destination_ip: String,
     pub destination_port: String,
     pub network: String,
+    pub process: String,
     pub rule: String,
     pub chain: String,
     pub upload: u64,
@@ -96,6 +97,10 @@ struct MihomoConnMetadata {
     destination_port: String,
     #[serde(default)]
     network: String,
+    #[serde(default)]
+    process: String,
+    #[serde(default, rename = "processPath")]
+    process_path: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -381,8 +386,8 @@ impl ProxyEngine {
                 } else {
                     settings.custom_dns.clone()
                 },
-                direct_rules: settings.direct_rules.clone(),
-                proxy_rules: settings.proxy_rules.clone(),
+                direct_rules: merge_process_and_net_rules(&settings.process_direct_rules, &settings.direct_rules),
+                proxy_rules: merge_process_and_net_rules(&settings.process_proxy_rules, &settings.proxy_rules),
                 anti_webrtc: settings.anti_webrtc,
                 anti_dns_leak: settings.anti_dns_leak,
                 anti_ip_leak: settings.anti_ip_leak,
@@ -745,8 +750,8 @@ impl ProxyEngine {
             } else {
                 settings.custom_dns.clone()
             },
-            direct_rules: settings.direct_rules.clone(),
-            proxy_rules: settings.proxy_rules.clone(),
+            direct_rules: merge_process_and_net_rules(&settings.process_direct_rules, &settings.direct_rules),
+            proxy_rules: merge_process_and_net_rules(&settings.process_proxy_rules, &settings.proxy_rules),
             anti_webrtc: settings.anti_webrtc,
             anti_dns_leak: settings.anti_dns_leak,
             anti_ip_leak: settings.anti_ip_leak,
@@ -863,6 +868,17 @@ impl ProxyEngine {
                 } else {
                     format!("{}({})", c.rule, c.rule_payload)
                 };
+                let proc_name = if !c.metadata.process.trim().is_empty() {
+                    c.metadata.process.trim().to_string()
+                } else {
+                    c.metadata
+                        .process_path
+                        .rsplit(['\\', '/'])
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_string()
+                };
                 ActiveConnection {
                     id: c.id,
                     target,
@@ -870,6 +886,7 @@ impl ProxyEngine {
                     destination_ip: ip,
                     destination_port: c.metadata.destination_port,
                     network: c.metadata.network.to_ascii_uppercase(),
+                    process: proc_name,
                     rule,
                     chain,
                     upload: c.upload,
@@ -899,6 +916,41 @@ impl ProxyEngine {
             .send()
             .await;
         Ok(())
+    }
+
+    /// Queries Mihomo's active DNS resolver (`/dns/query?name=...&type=A`) for diagnostics.
+    pub async fn query_dns(&self, domain: &str) -> Result<Vec<String>, String> {
+        let domain = domain.trim();
+        if domain.is_empty() {
+            return Err("请输入要查询的域名".to_string());
+        }
+        let sess = self.active_session().await.ok_or("未连接，请先开启 TUN 后再测试 DNS 解析")?;
+        let url = format!("http://{}/dns/query?name={domain}&type=A", sess.controller_addr);
+        let resp = self
+            .http
+            .get(url)
+            .bearer_auth(&sess.controller_secret)
+            .timeout(Duration::from_millis(2500))
+            .send()
+            .await
+            .map_err(|e| format!("DNS 查询请求失败: {e}"))?;
+        let val: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("解析 DNS 响应失败: {e}"))?;
+        let mut answers = Vec::new();
+        if let Some(arr) = val.get("Answer").and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(data) = item.get("data").and_then(|v| v.as_str()) {
+                    answers.push(data.to_string());
+                }
+            }
+        }
+        if answers.is_empty() {
+            let status = val.get("Status").and_then(|v| v.as_i64()).unwrap_or(-1);
+            return Ok(vec![format!("无记录 (DNS Status={status})")]);
+        }
+        Ok(answers)
     }
 
     /// Apply both selectors to the same session. Capture old IDs before either PUT so a
@@ -1720,6 +1772,89 @@ fn format_compact_log_line(line: &str) -> String {
         }
     }
     line.to_string()
+}
+
+fn merge_process_and_net_rules(processes: &[String], net_rules: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(processes.len() + net_rules.len());
+    for p in processes {
+        let trimmed = p.trim();
+        if !trimmed.is_empty() {
+            out.push(format!("PROCESS-NAME,{trimmed}"));
+        }
+    }
+    out.extend(net_rules.iter().cloned());
+    out
+}
+
+/// Reads recent DNS / routing log lines from the active Mihomo runtime log file.
+pub fn read_recent_dns_logs(paths: &AppPaths) -> Vec<String> {
+    let log_path = paths.runtime_log_path();
+    let Ok(mut f) = fs::File::open(&log_path) else {
+        return Vec::new();
+    };
+    let start = f.metadata().map_or(0, |m| m.len().saturating_sub(32768));
+    if f.seek(SeekFrom::Start(start)).is_err() {
+        return Vec::new();
+    }
+    let mut buf = Vec::new();
+    if f.take(32768).read_to_end(&mut buf).is_err() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let mut lines: Vec<String> = text
+        .lines()
+        .filter(|l| {
+            let low = l.to_ascii_lowercase();
+            low.contains("dns") || low.contains("resolve") || low.contains("nameserver") || low.contains("match")
+        })
+        .map(|l| format_compact_log_line(strip_mihomo_time_prefix(l)))
+        .collect();
+    if lines.len() > 60 {
+        lines.drain(0..lines.len() - 60);
+    }
+    lines.reverse();
+    lines
+}
+
+/// Exports a sanitized diagnostics report to `data/diagnostics-<ts>.txt`.
+pub fn export_diagnostics_report(
+    paths: &AppPaths,
+    settings: &AppSettings,
+    conn_status: &str,
+) -> Result<std::path::PathBuf, String> {
+    let ts = crate::config::now_epoch_secs();
+    let out_path = paths.data_dir.join(format!("diagnostics-{ts}.txt"));
+    let mut report = String::new();
+    report.push_str("=== T 诊断报告 (已脱敏) ===\n");
+    report.push_str(&format!("时间(Unix): {ts}\n"));
+    report.push_str(&format!("连接状态: {conn_status}\n"));
+    report.push_str(&format!("代理模式: {:?}\n", settings.mode));
+    report.push_str(&format!("内置分流: {}\n", settings.use_global_rules));
+    report.push_str(&format!("自定义 DNS 覆盖: {}\n", settings.override_dns));
+    report.push_str(&format!("直连 DNS: {:?}\n", settings.direct_dns));
+    report.push_str(&format!("代理 DNS: {:?}\n", settings.proxy_dns));
+    report.push_str(&format!("直连规则数: {} | 代理规则数: {}\n", settings.direct_rules.len(), settings.proxy_rules.len()));
+    report.push_str(&format!("进程直连数: {} | 进程代理数: {}\n", settings.process_direct_rules.len(), settings.process_proxy_rules.len()));
+    report.push_str(&format!(
+        "防泄露: WebRTC={} DNS={} IP/IPv6={} KillSwitch={}\n",
+        settings.anti_webrtc, settings.anti_dns_leak, settings.anti_ip_leak, settings.kill_switch
+    ));
+    #[cfg(windows)]
+    {
+        report.push_str(&format!("Helper 状态: {:?}\n", crate::win_net::query_helper_state()));
+        report.push_str(&format!("系统代理警告: {:?}\n", crate::win_net::detect_system_proxy_warning()));
+        report.push_str(&format!("管理员权限: {}\n", crate::win_net::is_process_elevated()));
+    }
+    report.push_str("\n=== 最近内核日志 (已脱敏) ===\n");
+    let log_summary = format_mihomo_log_summary(&paths.runtime_log_path());
+    if log_summary.is_empty() {
+        report.push_str("(无日志或内核未运行)\n");
+    } else {
+        report.push_str(&log_summary);
+        report.push('\n');
+    }
+    fs::write(&out_path, report).map_err(|e| format!("写入诊断报告失败: {e}"))?;
+    Ok(out_path)
 }
 
 fn subscription_info(headers: &reqwest::header::HeaderMap) -> SubscriptionInfo {

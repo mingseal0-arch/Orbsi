@@ -478,10 +478,34 @@ pub fn normalize_direct_entry(raw: &str) -> Result<String, String> {
     Ok(domain)
 }
 
-/// Converts a normalized domain, IP, or CIDR entry into a Mihomo rule with the given target.
+/// Normalizes and validates a user-supplied Windows/macOS process name (e.g. `chrome.exe`).
+pub fn normalize_process_name(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        return Err("请输入进程名（例如 chrome.exe 或 qbittorrent.exe）".to_string());
+    }
+    let name = trimmed
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(trimmed)
+        .trim();
+    if name.is_empty() || name.chars().any(|c| c.is_control() || c == ',' || c == '\n' || c == '\r') {
+        return Err("进程名不能包含逗号、换行或控制字符".to_string());
+    }
+    Ok(name.to_string())
+}
+
+/// Converts a normalized domain, IP, CIDR, or `PROCESS-NAME,<name>` entry into a Mihomo rule with the given target.
 pub fn entry_to_mihomo_rule(entry: &str, target: &str) -> Option<String> {
     let trimmed = entry.trim();
     if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix("PROCESS-NAME,").or_else(|| trimmed.strip_prefix("process-name,")) {
+        let proc_name = rest.trim();
+        if !proc_name.is_empty() {
+            return Some(format!("PROCESS-NAME,{proc_name},{target}"));
+        }
         return None;
     }
     if let Ok(ip) = trimmed.parse::<std::net::IpAddr>() {
@@ -645,8 +669,24 @@ pub fn normalize_dns_entry(raw: &str) -> Result<String, String> {
     Err("请输入有效的 DNS IP（如 223.5.5.5）或 DoH/DoT 地址（如 https://dns.alidns.com/dns-query）".to_string())
 }
 
-/// Previews which high-priority user/security rule a domain or IP will hit first.
+/// Previews which high-priority user/security rule a domain, IP, or process name will hit first.
 pub fn preview_rule_match(raw: &str, settings: &crate::config::AppSettings) -> String {
+    if let Ok(proc_name) = normalize_process_name(raw) {
+        if let Some(hit) = settings
+            .process_direct_rules
+            .iter()
+            .find(|r| r.eq_ignore_ascii_case(&proc_name))
+        {
+            return format!("命中：用户进程直连规则 ({hit}) → DIRECT");
+        }
+        if let Some(hit) = settings
+            .process_proxy_rules
+            .iter()
+            .find(|r| r.eq_ignore_ascii_case(&proc_name))
+        {
+            return format!("命中：用户进程代理规则 ({hit}) → PROXY");
+        }
+    }
     let entry = match normalize_direct_entry(raw) {
         Ok(e) => e,
         Err(e) => return e,
