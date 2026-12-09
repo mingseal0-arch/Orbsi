@@ -1,12 +1,12 @@
 use serde::{Deserialize, Serialize};
 
-pub const HELPER_SERVICE_NAME: &str = "OrbsiTunHelper";
-pub const HELPER_DISPLAY_NAME: &str = "Orbsi TUN Network Helper";
+pub const HELPER_SERVICE_NAME: &str = "TTunHelper";
+pub const HELPER_DISPLAY_NAME: &str = "T TUN Network Helper";
 pub const HELPER_PROTOCOL_VERSION: u32 = 1;
 pub const HELPER_RUNTIME_REG_SUBKEY: &str =
-    r"SYSTEM\CurrentControlSet\Services\OrbsiTunHelper\Runtime";
+    r"SYSTEM\CurrentControlSet\Services\TTunHelper\Runtime";
 pub const HELPER_PORT_REG_VALUE: &str = "Port";
-pub const HELPER_INSTALL_DIR_REL: &str = r"Orbsi\Helper";
+pub const HELPER_INSTALL_DIR_REL: &str = r"T\Helper";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HelperPingResponse {

@@ -235,8 +235,8 @@ impl Drop for SingleInstanceGuard {
     }
 }
 
-pub const SINGLE_INSTANCE_MUTEX_NAME: &str = "Local\\OrbsiSingleInstanceMutex";
-pub const QUIT_EVENT_NAME: &str = "Local\\OrbsiQuitEvent";
+pub const SINGLE_INSTANCE_MUTEX_NAME: &str = "Local\\TSingleInstanceMutex";
+pub const QUIT_EVENT_NAME: &str = "Local\\TQuitEvent";
 
 /// Signals any running `orbsi.exe` instance to stop TUN cleanly and exit (`--quit`),
 /// then waits up to 12 s for its single-instance mutex to release. Used by Inno Setup

@@ -92,11 +92,11 @@ pub fn locate_and_verify_core(paths: &AppPaths) -> Result<LocatedCore, String> {
     Err("未找到 Mihomo 内核 (core/mihomo.exe)，请确认安装包完整".to_string())
 }
 
-/// Locates `orbsi-helper.exe` next to the running `orbsi.exe` or in workspace target.
+/// Locates `T-helper.exe` next to the running `T.exe`.
 pub fn locate_helper_exe() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
-    let sibling = dir.join("orbsi-helper.exe");
+    let sibling = dir.join("T-helper.exe");
     if sibling.is_file() {
         return Some(sibling);
     }

@@ -1787,7 +1787,7 @@ impl OrbsiApp {
                     return;
                 };
                 let Some(helper_exe) = locate_helper_exe() else {
-                    self.banner_msg = Some((true, "未找到同目录的 orbsi-helper.exe".to_string()));
+                    self.banner_msg = Some((true, "未找到同目录的 T-helper.exe".to_string()));
                     return;
                 };
                 self.helper_busy = true;
@@ -1809,7 +1809,7 @@ impl OrbsiApp {
                     return;
                 }
                 let Some(helper_exe) = locate_helper_exe() else {
-                    self.banner_msg = Some((true, "未找到同目录的 orbsi-helper.exe".to_string()));
+                    self.banner_msg = Some((true, "未找到同目录的 T-helper.exe".to_string()));
                     return;
                 };
                 if self.is_connected() {

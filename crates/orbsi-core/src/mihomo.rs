@@ -406,12 +406,12 @@ impl ProxyEngine {
         // user profiles/settings stay portable.
         let needs_local_stage = helper_port.is_some()
             && dirs::data_local_dir().is_some_and(|local_base| {
-                let allowed = local_base.join("Orbsi");
+                let allowed = local_base.join("T");
                 !path_starts_with_ci(&self.paths.runtime_dir, &allowed)
             });
         let (launch_home_dir, launch_cfg_path, launch_log_path) = if needs_local_stage {
             if let Some(local_base) = dirs::data_local_dir() {
-                let staged_rt = local_base.join("Orbsi").join("runtime");
+                let staged_rt = local_base.join("T").join("runtime");
                 fs::create_dir_all(&staged_rt)
                     .map_err(|e| format!("创建运行暂存目录失败: {e}"))?;
                 let staged_cfg = staged_rt.join("config.yaml");
@@ -663,7 +663,7 @@ impl ProxyEngine {
         let _ = fs::remove_file(self.paths.runtime_config_path());
         #[cfg(windows)]
         if let Some(local_base) = dirs::data_local_dir() {
-            let _ = fs::remove_file(local_base.join("Orbsi").join("runtime").join("config.yaml"));
+            let _ = fs::remove_file(local_base.join("T").join("runtime").join("config.yaml"));
         }
     }
 
@@ -1236,12 +1236,12 @@ impl ProxyEngine {
         }
 
         if !allow_uac {
-            return Err("TUN 权限服务未就绪，请打开 Orbsi 手动连接".to_string());
+            return Err("TUN 权限服务未就绪，请打开 T 手动连接".to_string());
         }
 
-        // 3. Standard non-admin user: trigger one-time UAC install of OrbsiTunHelper
+        // 3. Standard non-admin user: trigger one-time UAC install of TTunHelper
         let helper_exe = locate_helper_exe().ok_or_else(|| {
-            "开启 TUN 虚拟网卡需要管理员权限，未找到同目录的 orbsi-helper.exe 服务程序".to_string()
+            "开启 TUN 虚拟网卡需要管理员权限，未找到同目录的 T-helper.exe 服务程序".to_string()
         })?;
 
         let core_owned = core_exe.to_path_buf();
@@ -1258,7 +1258,7 @@ impl ProxyEngine {
                 }
             }
             if tokio::time::Instant::now() >= deadline {
-                return Err("Orbsi TUN 服务安装完成但未能就绪，请重试".to_string());
+                return Err("T TUN 服务安装完成但未能就绪，请重试".to_string());
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }

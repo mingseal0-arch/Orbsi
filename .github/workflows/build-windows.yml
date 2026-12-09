@@ -1,4 +1,4 @@
-name: Build Orbsi (Windows x64)
+name: Build T (Windows x64)
 
 on:
   push:
@@ -35,5 +35,5 @@ jobs:
         with:
           name: T-Windows-x64
           path: |
-            target/release/orbsi.exe
-            target/release/orbsi-helper.exe
+            target/release/T.exe
+            target/release/T-helper.exe

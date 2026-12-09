@@ -107,14 +107,14 @@ mod win_service {
             let home_path = PathBuf::from(&req.home_dir);
             let cfg_path = PathBuf::from(&req.config_path);
 
-            // Validate paths live strictly inside owner's AppData\Local\Orbsi (component-wise)
+            // Validate paths live strictly inside owner's AppData\Local\T (component-wise)
             if let Some(profile_root) = &self.owner_profile_root {
-                let allowed = profile_root.join("AppData").join("Local").join("Orbsi");
+                let allowed = profile_root.join("AppData").join("Local").join("T");
                 let allowed_norm = normalize_path_buf(&allowed);
                 let home_norm = normalize_path_buf(&home_path);
                 let cfg_norm = normalize_path_buf(&cfg_path);
                 if !home_norm.starts_with(&allowed_norm) || !cfg_norm.starts_with(&allowed_norm) {
-                    return Err("配置路径不在允许的 Orbsi 用户数据目录内".to_string());
+                    return Err("配置路径不在允许的 T 用户数据目录内".to_string());
                 }
             }
             if !self.core_exe.is_file() {
@@ -525,7 +525,7 @@ mod win_service {
         thread::sleep(Duration::from_millis(350));
 
         let self_exe = std::env::current_exe().map_err(|e| format!("定位当前程序失败: {e}"))?;
-        let dst_helper = install_dir.join("orbsi-helper.exe");
+        let dst_helper = install_dir.join("T-helper.exe");
         let dst_core = install_dir.join("mihomo.exe");
 
         if normalize_path(&self_exe) != normalize_path(&dst_helper) {
@@ -568,13 +568,13 @@ mod win_service {
             );
             if svc.is_null() {
                 CloseServiceHandle(scm);
-                return Err("注册 OrbsiTunHelper 系统服务失败".to_string());
+                return Err("注册 TTunHelper 系统服务失败".to_string());
             }
             let started = StartServiceW(svc, 0, std::ptr::null());
             CloseServiceHandle(svc);
             CloseServiceHandle(scm);
             if started == 0 {
-                return Err("启动 OrbsiTunHelper 系统服务失败".to_string());
+                return Err("启动 TTunHelper 系统服务失败".to_string());
             }
         }
         Ok(())

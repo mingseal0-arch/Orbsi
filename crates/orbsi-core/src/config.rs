@@ -318,7 +318,10 @@ impl AppPaths {
     }
 
     pub fn default_app() -> Result<Self, String> {
-        if let Some(custom) = std::env::var_os("ORBSI_DATA_DIR").filter(|s| !s.is_empty()) {
+        if let Some(custom) = std::env::var_os("T_DATA_DIR")
+            .or_else(|| std::env::var_os("ORBSI_DATA_DIR"))
+            .filter(|s| !s.is_empty())
+        {
             return Self::from_root_with_mode(PathBuf::from(custom), false);
         }
         #[cfg(windows)]
@@ -330,7 +333,7 @@ impl AppPaths {
         #[cfg(not(target_os = "android"))]
         let base = dirs::data_local_dir()
             .ok_or_else(|| "无法定位应用数据目录".to_string())?;
-        Self::from_root_with_mode(base.join("Orbsi"), false)
+        Self::from_root_with_mode(base.join("T"), false)
     }
 
     pub fn from_root(root: PathBuf) -> Result<Self, String> {

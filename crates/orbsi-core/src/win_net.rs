@@ -215,7 +215,7 @@ fn run_elevated_and_wait(exe: &Path, args: &str) -> Result<(), String> {
         if ShellExecuteExW(&mut sei) == 0 {
             let err = GetLastError();
             if err == ERROR_CANCELLED {
-                return Err("已取消管理员授权，无法安装 Orbsi TUN 虚拟网卡服务".to_string());
+                return Err("已取消管理员授权，无法安装 T TUN 虚拟网卡服务".to_string());
             }
             return Err(format!("请求管理员授权失败 (Win32 error {err})"));
         }
