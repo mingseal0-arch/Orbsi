@@ -3,7 +3,7 @@ use crate::{
     controls::{Style, layer, spacer},
     desktop::Ui,
     format::{format_bytes, format_delay, subscription_expiry, subscription_quota, truncate_visual},
-    globe::{ModeSliderCanvas, OrbsiLogoCanvas, ToggleSwitchCanvas},
+    globe::{ModeSliderCanvas, ToggleSwitchCanvas},
     icons::PhosphorIcon as I,
     theme::OrbsiPalette,
 };

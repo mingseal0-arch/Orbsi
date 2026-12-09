@@ -145,11 +145,10 @@ pub fn main_screen() -> AnyElement {
         menu_timer: signal(0),
     };
     let appearance = ui.observe(|a| (a.settings.theme, a.display_plan.app_scale_factor));
-    let _ = (&import_entry, &globe);
     let import_entry = element_ref();
     let globe = element_ref();
-    let guided_entry =
-        computed(move || cfg!(target_os = "macos") && modal.get() == (false, false, Some(0)));
+    let _ = (&import_entry, &globe);
+    let guided_entry = computed(move || cfg!(target_os = "macos"));
     let pane = ui.observe(|a| a.pane);
     let main_window = desktop::current_window();
     let large_list_visible = ui.observe(|a| a.nodes.len() > 8 && a.visible && !a.mini);
@@ -727,7 +726,7 @@ fn footer(
         .border_color(p.footer_btn_border)
         .bg(p.footer_btn_bg)
         .accessibility_label(if p.is_dark { "浅色" } else { "暗色" })
-        .on_press(ui.action(Message::ToggleThemeQuick))
+        .on_press(Ui::get().action(Message::ToggleThemeQuick))
         .child(s.image(
             if p.is_dark {
                 I::SunFill
