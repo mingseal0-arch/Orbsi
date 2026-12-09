@@ -34,12 +34,12 @@ pub fn is_previous_unmodified_default(existing: &str) -> bool {
 /// Power users may freely edit `<data_dir>/global-rules.yaml` in any external text editor;
 /// Orbsi reads it on every connection without shipping a bloated in-app rule editor.
 pub const DEFAULT_GLOBAL_RULES_YAML: &str = r#"# ==============================================================================
-# Orbsi 内置全局分流规则（global-rules.yaml）
+# T 内置全局分流规则（global-rules.yaml）
 #
 # 说明：
 # - 规则目标 `PROXY` 会在连接时自动映射到当前订阅的主节点组，`DIRECT` 为直连，`REJECT` 为拦截。
 # - 命中 `PROXY` 的 UDP 流量在节点不支持 UDP 时会被拦截，避免回落到直连。
-# - Orbsi 客户端本身不内置规则编辑器；如需自定义规则，可直接用记事本或代码编辑器修改本文件，
+# - T 客户端支持在设置页直接增删直连/代理规则；如需批量自定义规则，可直接修改本文件，
 #   保存后重新连接（断开再点地球连接）即可生效。
 # - 若不小心改坏，可在「设置 → 全局分流规则」中点击「恢复默认」。
 # ==============================================================================

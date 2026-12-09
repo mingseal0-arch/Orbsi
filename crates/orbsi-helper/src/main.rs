@@ -200,7 +200,7 @@ mod win_service {
             let sid = flag_value(&args, "--owner-sid").unwrap_or_default();
             let core = flag_value(&args, "--core").unwrap_or_default();
             if sid.is_empty() || core.is_empty() {
-                eprintln!("Usage: orbsi-helper --install --owner-sid <SID> --core <mihomo.exe>");
+                eprintln!("Usage: T-helper --install --owner-sid <SID> --core <mihomo.exe>");
                 return 2;
             }
             match install_service(&sid, Path::new(&core)) {
@@ -246,7 +246,7 @@ mod win_service {
             }
             0
         } else {
-            eprintln!("Orbsi TUN Helper Service");
+            eprintln!("T TUN Helper Service");
             0
         }
     }

@@ -216,7 +216,7 @@ pub async fn resolve(
         return Err("单个配置的节点来源过多".into());
     }
     let client = reqwest::Client::builder()
-        .user_agent(concat!("mihomo/1.19.34 Orbsi/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("mihomo/1.19.34 T/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {

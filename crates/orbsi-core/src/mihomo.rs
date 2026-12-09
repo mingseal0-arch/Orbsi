@@ -271,7 +271,7 @@ impl ProxyEngine {
             return Err("订阅链接必须以 http:// 或 https:// 开头".to_string());
         }
         let client = reqwest::Client::builder()
-            .user_agent(concat!("clash-verge/v2.0.0 mihomo/1.19.34 Orbsi/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("clash-verge/v2.0.0 mihomo/1.19.34 T/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(20))
             .build()
@@ -1205,7 +1205,7 @@ impl ProxyEngine {
                     .unwrap_or(false),
                 _ => false,
             };
-            if core_tun_on && is_tun_adapter_up("Orbsi") {
+            if core_tun_on && is_tun_adapter_up("T") {
                 // Brief settle beat for Windows NLA to finish activating interface DNS & routes
                 tokio::time::sleep(Duration::from_millis(150)).await;
                 return true;

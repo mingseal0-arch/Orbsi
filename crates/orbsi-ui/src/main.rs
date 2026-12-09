@@ -9,7 +9,7 @@ fn main() -> std::process::ExitCode {
     run_app(
         AppSource::Rust(Root::of::<orbsi_ui::desktop::Orbsi>()),
         AppOptions {
-            app_id: "dev.lingcore.orbsi".into(),
+            app_id: "dev.t.client".into(),
             title: "T".into(),
             ..Default::default()
         },
@@ -17,5 +17,5 @@ fn main() -> std::process::ExitCode {
 }
 #[cfg(not(any(windows, target_os = "macos")))]
 fn main() {
-    eprintln!("请通过 Native Shell 的 Android 宿主运行 Orbsi。");
+    eprintln!("请通过 Native Shell 的 Android 宿主运行 T。");
 }

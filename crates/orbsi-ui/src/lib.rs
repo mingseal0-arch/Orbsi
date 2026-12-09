@@ -37,8 +37,8 @@ pub fn run_windows() -> std::process::ExitCode {
     run_app(
         AppSource::Rust(Root::of::<desktop::Orbsi>()),
         AppOptions {
-            app_id: "Orbsi".into(),
-            title: "Orbsi Desktop Host".into(),
+            app_id: "T".into(),
+            title: "T".into(),
             ..Default::default()
         },
     )

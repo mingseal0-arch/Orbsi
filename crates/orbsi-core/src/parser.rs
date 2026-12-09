@@ -542,7 +542,7 @@ fn build_tun_value(enable: bool, _ipv6: bool, strict_route: bool) -> Value {
     let mut tun = Mapping::new();
     tun.insert(Value::String("enable".into()), Value::Bool(enable));
     #[cfg(not(any(target_os = "macos", target_os = "android")))]
-    tun.insert(Value::String("device".into()), Value::String("Orbsi".into()));
+    tun.insert(Value::String("device".into()), Value::String("T".into()));
     #[cfg(any(target_os = "macos", target_os = "android"))]
     {
         tun.insert("file-descriptor".into(), Value::Number(3.into()));
@@ -2464,7 +2464,7 @@ dns: {enable: true, listen: 0.0.0.0:5053, nameserver: [127.0.0.1]}
         assert_eq!(parsed["mixed-port"].as_u64(), Some(0));
         assert_eq!(parsed["tun"]["enable"].as_bool(), Some(true));
         #[cfg(not(any(target_os = "macos", target_os = "android")))]
-        assert_eq!(parsed["tun"]["device"].as_str(), Some("Orbsi"));
+        assert_eq!(parsed["tun"]["device"].as_str(), Some("T"));
         #[cfg(any(target_os = "macos", target_os = "android"))]
         assert_eq!(parsed["tun"]["file-descriptor"].as_i64(), Some(3));
         // DNS preserved from user YAML (8.8.8.8 still present, NOT overwritten with alidns)

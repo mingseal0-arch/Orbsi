@@ -22,7 +22,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn get() -> Self {
-        use_context().expect("Orbsi window context")
+        use_context().expect("T window context")
     }
 
     pub fn observe<T: PartialEq + 'static>(
@@ -195,7 +195,7 @@ fn desktop_windows(ui: Ui) -> AnyElement {
         attrs
     };
     let main = desktop::window()
-        .id("orbsi-main")
+        .id("t-main")
         .title(MAIN_WINDOW_TITLE)
         .attributes(main_attrs)
         .default_size(nsh_core::Size::new(
@@ -269,7 +269,7 @@ fn desktop_windows(ui: Ui) -> AnyElement {
             screens::main_screen()
         });
     let floating = desktop::window()
-        .id("orbsi-mini")
+        .id("t-mini")
         .title(MINI_WINDOW_TITLE)
         .attributes(mini_attrs)
         .default_size(nsh_core::Size::new(px(mw * s), px(mh * s)))

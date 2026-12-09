@@ -441,7 +441,7 @@ pub fn has_operational_physical_nic() -> bool {
                 .position(|&c| c == 0)
                 .unwrap_or(row.Alias.len());
             let name = String::from_utf16_lossy(&row.Alias[..len]);
-            !name.eq_ignore_ascii_case("Orbsi")
+            !name.eq_ignore_ascii_case("T")
         });
         FreeMibTable(table_ptr as *const _);
         found
