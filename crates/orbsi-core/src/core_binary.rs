@@ -177,7 +177,7 @@ pub fn current_core_version(paths: &AppPaths) -> String {
     "未安装".to_string()
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreUpdateInfo {
     pub current_version: String,
     pub latest_version: String,
@@ -278,10 +278,10 @@ pub async fn download_and_install_mihomo(
         {
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let zip_escaped = zip_path.display().to_string().replace('\'', "''");
+            let ext_escaped = extract_dir.display().to_string().replace('\'', "''");
             let script = format!(
-                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-                zip_path.display(),
-                extract_dir.display()
+                "Expand-Archive -LiteralPath '{zip_escaped}' -DestinationPath '{ext_escaped}' -Force"
             );
             let out = std::process::Command::new("powershell")
                 .args(["-NoProfile", "-Command", &script])
