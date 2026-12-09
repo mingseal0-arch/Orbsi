@@ -281,7 +281,7 @@ pub fn nodes(s: Style) -> AnyElement {
             .child(chip(
                 s,
                 if compact { "标准" } else { "紧凑" },
-                None,
+                Some(I::SlidersHorizontalDuotone),
                 Message::ToggleCompactNodes,
                 compact,
                 n > 0,
@@ -1274,8 +1274,10 @@ pub fn settings(s: Style) -> AnyElement {
             .gap(s.p(5.))
             .child(
                 s.row(6.)
-                    .justify_between()
+                    .items_center()
+                    .child(s.image(I::GlobeSimpleDuotone, 15., p.accent))
                     .child(s.text("直连地址 / 域名", 12., p.text_primary, true))
+                    .child(spacer())
                     .child(s.text("优先直连 · 支持域名、IP 或网段", 11., p.text_muted, false)),
             )
             .child(
@@ -1594,8 +1596,10 @@ pub fn settings(s: Style) -> AnyElement {
                 .gap(s.p(5.))
                 .child(
                     s.row(6.)
-                        .justify_between()
+                        .items_center()
+                        .child(s.image(I::FoldersDuotone, 15., p.accent))
                         .child(s.text("进程级分流规则", 12., p.text_primary, true))
+                        .child(spacer())
                         .child(s.text("按程序名强制直连或代理（如 chrome.exe）", 11., p.text_muted, false)),
                 )
                 .child(
@@ -1711,16 +1715,18 @@ pub fn settings(s: Style) -> AnyElement {
                 .py(s.p(6.))
                 .flex_row()
                 .items_center()
-                .justify_between()
+                .gap(s.p(8.))
+                .child(s.image(I::LightningFill, 17., p.accent))
                 .child(
                     view()
+                        .flex_1()
                         .gap(s.p(2.))
                         .child(s.text("全局快捷键（切换连接）", 12., p.text_primary, true))
                         .child(s.text("点击右侧按钮轮换：Ctrl+Alt+T / Alt+Shift+T / 关闭", 11., p.text_muted, false)),
                 )
                 .child(dynamic(move || {
                     let label = hotkey.get().unwrap_or_else(|| "已关闭".to_string());
-                    chip(s, &label, None, Message::CycleHotkey, false, true)
+                    chip(s, &label, Some(I::LightningFill), Message::CycleHotkey, false, true)
                 }))
         }))
         .child(
@@ -1729,9 +1735,11 @@ pub fn settings(s: Style) -> AnyElement {
                 .py(s.p(6.))
                 .flex_row()
                 .items_center()
-                .justify_between()
+                .gap(s.p(8.))
+                .child(s.image(I::ArrowsClockwiseDuotone, 17., p.accent))
                 .child(
                     view()
+                        .flex_1()
                         .gap(s.p(2.))
                         .child(s.text("Mihomo 内核版本", 12., p.text_primary, true))
                         .child(dynamic(move || {
@@ -1775,9 +1783,11 @@ pub fn settings(s: Style) -> AnyElement {
                 .py(s.p(6.))
                 .flex_row()
                 .items_center()
-                .justify_between()
+                .gap(s.p(8.))
+                .child(s.image(I::FileCodeDuotone, 17., p.accent))
                 .child(
                     view()
+                        .flex_1()
                         .gap(s.p(2.))
                         .child(s.text("一键诊断报告", 12., p.text_primary, true))
                         .child(s.text("导出已脱敏的配置状态与内核日志", 11., p.text_muted, false)),
