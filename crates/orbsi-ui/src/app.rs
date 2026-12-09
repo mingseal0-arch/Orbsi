@@ -16,7 +16,7 @@ use orbsi_core::win_net::{
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(windows)]
 use crate::file_dialog::pick_local_yaml_file;
