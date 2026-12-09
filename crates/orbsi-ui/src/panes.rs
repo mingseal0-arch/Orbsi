@@ -674,16 +674,12 @@ pub fn connections(s: Style) -> AnyElement {
         }));
     let body = dynamic(move || {
         if !connected.get() {
-            return view()
-                .gap(s.p(8.))
-                .child(
-                    s.card()
-                        .px(s.p(12.))
-                        .py(s.p(14.))
-                        .items_center()
-                        .child(s.text("开启 TUN 连接后即可查看实时连接", 12.5, p.text_muted, false)),
-                )
-                .child(dns_box.clone())
+            return s
+                .card()
+                .px(s.p(12.))
+                .py(s.p(14.))
+                .items_center()
+                .child(s.text("开启 TUN 连接后即可查看实时连接", 12.5, p.text_muted, false))
                 .into_element();
         }
         let q = query.get().trim().to_ascii_lowercase();
@@ -707,16 +703,12 @@ pub fn connections(s: Style) -> AnyElement {
             ConnSort::Process => list.sort_by(|a, b| a.process.cmp(&b.process)),
         }
         if list.is_empty() {
-            return view()
-                .gap(s.p(8.))
-                .child(
-                    s.card()
-                        .px(s.p(12.))
-                        .py(s.p(14.))
-                        .items_center()
-                        .child(s.text("暂无匹配的活跃连接", 12.5, p.text_muted, false)),
-                )
-                .child(dns_box.clone())
+            return s
+                .card()
+                .px(s.p(12.))
+                .py(s.p(14.))
+                .items_center()
+                .child(s.text("暂无匹配的活跃连接", 12.5, p.text_muted, false))
                 .into_element();
         }
         let mut col = view().gap(s.p(5.));
@@ -805,7 +797,7 @@ pub fn connections(s: Style) -> AnyElement {
                 );
             col = col.child(row_card);
         }
-        col.child(dns_box).into_element()
+        col.into_element()
     });
     view()
         .flex_1()
@@ -815,7 +807,15 @@ pub fn connections(s: Style) -> AnyElement {
         .child(
             scroll()
                 .flex_1()
-                .child(view().px(s.p(12.)).pb(s.p(10.)).gap(s.p(6.)).child(banner(s, false)).child(body)),
+                .child(
+                    view()
+                        .px(s.p(12.))
+                        .pb(s.p(10.))
+                        .gap(s.p(6.))
+                        .child(banner(s, false))
+                        .child(body)
+                        .child(dns_box),
+                ),
         )
         .into_element()
 }

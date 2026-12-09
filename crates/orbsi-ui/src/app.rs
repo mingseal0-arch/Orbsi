@@ -15,6 +15,8 @@ use orbsi_core::win_net::{
 };
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 #[cfg(windows)]
 use crate::file_dialog::pick_local_yaml_file;
@@ -1481,7 +1483,7 @@ impl OrbsiApp {
                             false,
                             format!("已添加进程{}规则：{}", if direct { "直连" } else { "代理" }, proc_name),
                         ));
-                        self.reconnect_if_active();
+                        self.toggle_and_reconnect(|_| {});
                     }
                     Err(e) => self.banner_msg = Some((true, e)),
                 }
@@ -1493,7 +1495,7 @@ impl OrbsiApp {
                     self.settings.process_proxy_rules.retain(|x| !x.eq_ignore_ascii_case(&name));
                 }
                 self.save_settings_quiet();
-                self.reconnect_if_active();
+                self.toggle_and_reconnect(|_| {});
             }
             Message::ToggleKillSwitch => {
                 self.settings.kill_switch = !self.settings.kill_switch;
