@@ -166,7 +166,6 @@ pub fn main_screen() -> AnyElement {
     });
     effect(move || {
         pane.get();
-        modal.get();
         c.close();
     });
     dynamic(move || {
@@ -176,16 +175,12 @@ pub fn main_screen() -> AnyElement {
             pal: OrbsiPalette::for_mode(theme),
         };
         crate::controls::scrollbars(s);
-        let bg = block_controls(view().flex_1().min_h(px(0.)), move || {
-            modal.get() != (false, false, None)
-        });
+        let bg = view().flex_1().min_h(px(0.));
         let bg = bg.child(titlebar(s, c, pane));
         let bg = bg
             .child(hero(s, cfg!(target_os = "macos").then_some(globe), false))
             .child(content_panes(s, pane, move || retain_panes.get()));
-        let footer = block_controls(footer(s, c, pane, import_entry, guided_entry), move || {
-            modal.get() != (false, false, None) && !guided_entry.get()
-        });
+        let footer = footer(s, c, pane, import_entry, guided_entry);
         view()
             .relative()
             .flex_1()
@@ -677,9 +672,7 @@ fn footer(
     guided: Memo<bool>,
 ) -> View {
     let p = s.pal;
-    let ui = Ui::get();
     let _ = (&c, &entry, &guided);
-    let div = || view().w(s.p(1.)).h_full().bg(p.footer_btn_div);
     let dock = s
         .row(0.)
         .h(s.p(28.))
@@ -693,7 +686,7 @@ fn footer(
             let mut row = s.row(0.).h_full();
             for (idx, page) in PANES.into_iter().enumerate() {
                 if idx > 0 {
-                    row = row.child(div());
+                    row = row.child(view().w(s.p(1.)).h_full().bg(p.footer_btn_div));
                 }
                 let here = active == page;
                 row = row.child(
