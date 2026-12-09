@@ -5,7 +5,7 @@
 </p>
 
 > **T** — 轻量级 Windows 单文件纯 TUN 网络代理客户端。  
-> 基于 **Rust + Native Shell 0.8.1** 与 **Mihomo** 构建，内嵌内核与权限服务，下载即用。
+> 基于 **Rust + Native Shell 0.8.1** 与 **Mihomo** 构建，参考 [LingCore/Orbsi](https://github.com/LingCore/Orbsi) 项目并在其基础上进行定制与功能重构，内嵌内核与权限服务，下载即用。
 
 ## 核心特性
 
@@ -31,6 +31,7 @@
 
 ## 开源协议与致谢
 
+- **上游参考**：本项目参考并基于 [LingCore/Orbsi](https://github.com/LingCore/Orbsi) 进行构建与二次开发。
 - **源代码**：采用 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 协议开源。
 - **代理内核 [Mihomo](https://github.com/MetaCubeX/mihomo)**：GPL-3.0-only。
 - **GUI 框架 [Native Shell](https://github.com/longbridge/nsh)**：Apache-2.0。
