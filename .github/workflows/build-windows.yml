@@ -27,13 +27,42 @@ jobs:
       - name: Run orbsi-core unit tests
         run: cargo test -p orbsi-core --lib --locked
 
-      - name: Build release binaries
-        run: cargo build --release --locked --workspace
+      - name: Build T-helper.exe
+        run: cargo build --release --locked -p orbsi-helper
 
-      - name: Upload Windows binaries
+      - name: Fetch latest Mihomo core
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/MetaCubeX/mihomo/releases/latest" -Headers @{ "User-Agent" = "T-CI" }
+          $asset = $rel.assets | Where-Object { $_.name -like "mihomo-windows-amd64-compatible-*.zip" } | Select-Object -First 1
+          if (-not $asset) { throw "No mihomo-windows-amd64-compatible zip asset found in latest release" }
+          $zipPath = Join-Path $env:RUNNER_TEMP $asset.name
+          $extractDir = Join-Path $env:RUNNER_TEMP "mihomo-extract"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath
+          if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
+          Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
+          $exe = Get-ChildItem -Path $extractDir -Filter "*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "No .exe found inside downloaded Mihomo archive" }
+          Copy-Item -LiteralPath $exe.FullName -Destination "core/mihomo.exe" -Force
+          $hash = (Get-FileHash -LiteralPath "core/mihomo.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $size = (Get-Item -LiteralPath "core/mihomo.exe").Length
+          $manifest = @{
+            asset_name = $asset.name
+            sha256     = $hash
+            version    = $rel.tag_name
+            size       = $size
+          } | ConvertTo-Json
+          Set-Content -LiteralPath "core/core-manifest.json" -Value $manifest -Encoding UTF8
+          Write-Host "Fetched Mihomo $($rel.tag_name) ($size bytes, sha256=$hash)"
+
+      - name: Build standalone T.exe
+        env:
+          T_EMBED_BINARIES: "1"
+        run: cargo build --release --locked -p orbsi-ui
+
+      - name: Upload Windows standalone binary
         uses: actions/upload-artifact@v4
         with:
           name: T-Windows-x64
-          path: |
-            target/release/T.exe
-            target/release/T-helper.exe
+          path: target/release/T.exe

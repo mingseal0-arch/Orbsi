@@ -3,9 +3,10 @@ use orbsi_core::config::{
     AppPaths, AppSettings, DelayError, DelayResult, NodeItem, ProfileMeta, ProfileSource, ProxyMode, ThemeMode,
     now_epoch_secs,
 };
-use orbsi_core::core_binary::locate_and_verify_core;
-#[cfg(windows)]
-use orbsi_core::core_binary::locate_helper_exe;
+use orbsi_core::core_binary::{
+    CoreUpdateInfo, check_latest_mihomo, current_core_version, download_and_install_mihomo,
+    locate_and_verify_core, locate_helper_exe_in,
+};
 use orbsi_core::mihomo::{FetchedSubscription, ProxyEngine, TrafficSample};
 use orbsi_core::parser::{
     is_info_placeholder_node, looks_like_proxy_uri_list,
@@ -231,6 +232,10 @@ pub enum Message {
     InstallHelper,
     UninstallHelper,
     HelperOpDone(Result<String, String>),
+    CheckCoreUpdate,
+    CoreUpdateChecked(Result<CoreUpdateInfo, String>),
+    InstallCoreUpdate,
+    CoreUpdateInstalled(Result<String, String>),
     TrafficPollTick,
     TrafficSampleReady(u64, Option<TrafficSample>, bool),
     Noop,
@@ -339,6 +344,9 @@ pub struct OrbsiApp {
     import_epoch: u64,
     pub(super) importing_busy: bool,
     pub(super) helper_busy: bool,
+    pub(super) core_ver_display: String,
+    pub(super) core_update_busy: bool,
+    pub(super) core_update_info: Option<CoreUpdateInfo>,
     pub(super) banner_msg: Option<(bool, String)>,
     pub(super) url_draft: String,
     pub(super) direct_rule_draft: String,
@@ -374,6 +382,18 @@ pub struct OrbsiApp {
 impl OrbsiApp {
     pub fn boot(tx: UnboundedSender<Message>) -> Result<Self, String> {
         let paths = AppPaths::default_app()?;
+        #[cfg(t_embedded_core)]
+        {
+            if let Err(e) = orbsi_core::core_binary::ensure_embedded_binaries(
+                &paths,
+                include_bytes!(env!("T_EMBED_MIHOMO_PATH")),
+                include_bytes!(env!("T_EMBED_MANIFEST_PATH")),
+                include_bytes!(env!("T_EMBED_HELPER_PATH")),
+            ) {
+                eprintln!("释放内置内核失败: {e}");
+            }
+        }
+        let core_ver_display = current_core_version(&paths);
         #[cfg(target_os = "android")]
         let engine = ProxyEngine::for_android_service(paths.clone());
         #[cfg(not(target_os = "android"))]
@@ -426,6 +446,9 @@ impl OrbsiApp {
             import_epoch: 0,
             importing_busy: false,
             helper_busy: false,
+            core_ver_display,
+            core_update_busy: false,
+            core_update_info: None,
             banner_msg: startup_banner,
             url_draft: String::new(),
             direct_rule_draft: String::new(),
@@ -1786,8 +1809,8 @@ impl OrbsiApp {
                     self.banner_msg = Some((true, "未找到已校验的 Mihomo 内核".to_string()));
                     return;
                 };
-                let Some(helper_exe) = locate_helper_exe() else {
-                    self.banner_msg = Some((true, "未找到同目录的 T-helper.exe".to_string()));
+                let Some(helper_exe) = locate_helper_exe_in(&self.paths) else {
+                    self.banner_msg = Some((true, "未找到同目录或内核目录的 T-helper.exe".to_string()));
                     return;
                 };
                 self.helper_busy = true;
@@ -1808,8 +1831,8 @@ impl OrbsiApp {
                 if self.helper_busy {
                     return;
                 }
-                let Some(helper_exe) = locate_helper_exe() else {
-                    self.banner_msg = Some((true, "未找到同目录的 T-helper.exe".to_string()));
+                let Some(helper_exe) = locate_helper_exe_in(&self.paths) else {
+                    self.banner_msg = Some((true, "未找到同目录或内核目录的 T-helper.exe".to_string()));
                     return;
                 };
                 if self.is_connected() {
@@ -1833,6 +1856,76 @@ impl OrbsiApp {
                 self.helper_state = query_helper_state();
                 match res {
                     Ok(msg) => self.banner_msg = Some((false, msg)),
+                    Err(e) => self.banner_msg = Some((true, e)),
+                }
+            }
+            Message::CheckCoreUpdate => {
+                if self.core_update_busy {
+                    return;
+                }
+                self.core_update_busy = true;
+                let paths = self.paths.clone();
+                self.perform(
+                    async move { check_latest_mihomo(&paths).await },
+                    Message::CoreUpdateChecked,
+                );
+            }
+            Message::CoreUpdateChecked(res) => {
+                self.core_update_busy = false;
+                match res {
+                    Ok(info) => {
+                        if info.has_update {
+                            self.banner_msg = Some((
+                                false,
+                                format!("发现 Mihomo 新版本 {}（当前 {}）", info.latest_version, info.current_version),
+                            ));
+                            self.core_update_info = Some(info);
+                        } else {
+                            self.core_update_info = None;
+                            self.banner_msg = Some((
+                                false,
+                                format!("Mihomo 内核已是最新版（{}）", info.current_version),
+                            ));
+                        }
+                    }
+                    Err(e) => self.banner_msg = Some((true, e)),
+                }
+            }
+            Message::InstallCoreUpdate => {
+                if self.core_update_busy {
+                    return;
+                }
+                let Some(info) = self.core_update_info.clone() else {
+                    return;
+                };
+                if self.is_connected() || self.is_connecting() {
+                    self.start_disconnect();
+                }
+                self.core_update_busy = true;
+                let paths = self.paths.clone();
+                self.perform(
+                    async move { download_and_install_mihomo(&paths, &info).await },
+                    Message::CoreUpdateInstalled,
+                );
+            }
+            Message::CoreUpdateInstalled(res) => {
+                self.core_update_busy = false;
+                match res {
+                    Ok(ver) => {
+                        self.core_ver_display = ver.clone();
+                        self.core_update_info = None;
+                        #[cfg(windows)]
+                        if !matches!(self.helper_state, HelperServiceState::NotInstalled) {
+                            if let (Ok(core), Some(helper_exe)) = (
+                                locate_and_verify_core(&self.paths),
+                                locate_helper_exe_in(&self.paths),
+                            ) {
+                                let _ = orbsi_core::win_net::install_helper_via_uac(&helper_exe, &core.path);
+                                self.helper_state = query_helper_state();
+                            }
+                        }
+                        self.banner_msg = Some((false, format!("Mihomo 内核已更新至 {ver}")));
+                    }
                     Err(e) => self.banner_msg = Some((true, e)),
                 }
             }

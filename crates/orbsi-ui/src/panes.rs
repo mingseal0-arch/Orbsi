@@ -1181,6 +1181,13 @@ pub fn settings(s: Style) -> AnyElement {
     let proc_proxy_rules = ui.observe(|a| a.settings.process_proxy_rules.clone());
     let kill_switch_engaged = ui.observe(|a| a.kill_switch_engaged);
     let hotkey = ui.observe(|a| a.settings.hotkey_toggle.clone());
+    let core_info = ui.observe(|a| {
+        (
+            a.core_ver_display.clone(),
+            a.core_update_busy,
+            a.core_update_info.clone(),
+        )
+    });
     let direct_dns_draft = ui.observe(|a| a.direct_dns_draft.clone());
     let direct_dns = ui.observe(|a| a.settings.direct_dns.clone());
     let proxy_dns_draft = ui.observe(|a| a.proxy_dns_draft.clone());
@@ -1725,6 +1732,52 @@ pub fn settings(s: Style) -> AnyElement {
                     chip(s, &label, None, Message::CycleHotkey, false, true)
                 }))
         }))
+        .child(
+            s.card()
+                .px(s.p(9.))
+                .py(s.p(6.))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    view()
+                        .gap(s.p(2.))
+                        .child(s.text("Mihomo 内核版本", 12., p.text_primary, true))
+                        .child(dynamic(move || {
+                            let (ver, busy, upd) = core_info.get();
+                            let msg = if busy {
+                                "正在检查或下载最新内核…".to_string()
+                            } else if let Some(info) = upd {
+                                format!("当前 {ver} · 可更新至 {}", info.latest_version)
+                            } else {
+                                format!("当前版本：{ver}")
+                            };
+                            s.text(msg, 11., p.text_muted, false)
+                        })),
+                )
+                .child(dynamic(move || {
+                    let (_, busy, upd) = core_info.get();
+                    if let Some(info) = upd {
+                        chip(
+                            s,
+                            &format!("更新 {}", info.latest_version),
+                            Some(I::ArrowsClockwiseDuotone),
+                            Message::InstallCoreUpdate,
+                            false,
+                            !busy,
+                        )
+                    } else {
+                        chip(
+                            s,
+                            if busy { "检查中…" } else { "检查内核更新" },
+                            Some(I::ArrowsClockwiseDuotone),
+                            Message::CheckCoreUpdate,
+                            false,
+                            !busy,
+                        )
+                    }
+                })),
+        )
         .child(
             s.card()
                 .px(s.p(9.))

@@ -14,7 +14,7 @@ use tokio::task::AbortHandle;
 use crate::config::{AppPaths, AppSettings, DelayError, DelayResult, NodeItem, ProxyMode, SubscriptionInfo};
 use crate::core_binary::locate_and_verify_core;
 #[cfg(windows)]
-use crate::core_binary::locate_helper_exe;
+use crate::core_binary::locate_helper_exe_in;
 use crate::helper_proto::{
     HelperPingResponse, HelperStartRequest, HelperStartResponse, HelperStopResponse,
     HELPER_PROTOCOL_VERSION,
@@ -1240,8 +1240,8 @@ impl ProxyEngine {
         }
 
         // 3. Standard non-admin user: trigger one-time UAC install of TTunHelper
-        let helper_exe = locate_helper_exe().ok_or_else(|| {
-            "开启 TUN 虚拟网卡需要管理员权限，未找到同目录的 T-helper.exe 服务程序".to_string()
+        let helper_exe = locate_helper_exe_in(&self.paths).ok_or_else(|| {
+            "开启 TUN 虚拟网卡需要管理员权限，未找到同目录或内核目录的 T-helper.exe 服务程序".to_string()
         })?;
 
         let core_owned = core_exe.to_path_buf();

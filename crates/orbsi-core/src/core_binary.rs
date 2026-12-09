@@ -43,9 +43,10 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
 }
 
 /// Searches standard locations for `mihomo.exe` and validates against `core-manifest.json` if present.
+/// `paths.core_dir` is checked first so in-app kernel updates take precedence over any bundled fallback.
 #[cfg(not(any(target_os = "macos", target_os = "android")))]
 pub fn locate_and_verify_core(paths: &AppPaths) -> Result<LocatedCore, String> {
-    let mut candidates = Vec::new();
+    let mut candidates = vec![paths.core_dir.join("mihomo.exe")];
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join("core").join("mihomo.exe"));
@@ -55,7 +56,6 @@ pub fn locate_and_verify_core(paths: &AppPaths) -> Result<LocatedCore, String> {
             }
         }
     }
-    candidates.push(paths.core_dir.join("mihomo.exe"));
     if let Ok(cwd) = std::env::current_dir() {
         candidates.push(cwd.join("core").join("mihomo.exe"));
     }
@@ -101,6 +101,241 @@ pub fn locate_helper_exe() -> Option<PathBuf> {
         return Some(sibling);
     }
     None
+}
+
+/// Locates `T-helper.exe` next to `T.exe` or inside `paths.core_dir` (extracted from embedded binary).
+pub fn locate_helper_exe_in(paths: &AppPaths) -> Option<PathBuf> {
+    if let Some(sibling) = locate_helper_exe() {
+        return Some(sibling);
+    }
+    let extracted = paths.core_dir.join("T-helper.exe");
+    if extracted.is_file() {
+        return Some(extracted);
+    }
+    None
+}
+
+fn sha256_bytes(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    hex
+}
+
+fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
+    let tmp = dest.with_extension("tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| format!("写入文件 {} 失败: {e}", tmp.display()))?;
+    if dest.exists() {
+        let _ = std::fs::remove_file(dest);
+    }
+    std::fs::rename(&tmp, dest).map_err(|e| format!("替换文件 {} 失败: {e}", dest.display()))
+}
+
+/// Extracts embedded `mihomo.exe` (when absent) and `T-helper.exe` (when absent or outdated)
+/// into `paths.core_dir` so `T.exe` can run as a single standalone executable.
+pub fn ensure_embedded_binaries(
+    paths: &AppPaths,
+    mihomo_bytes: &[u8],
+    manifest_bytes: &[u8],
+    helper_bytes: &[u8],
+) -> Result<(), String> {
+    std::fs::create_dir_all(&paths.core_dir)
+        .map_err(|e| format!("创建内核目录失败: {e}"))?;
+    let mihomo_dst = paths.core_dir.join("mihomo.exe");
+    let manifest_dst = paths.core_dir.join("core-manifest.json");
+    if !mihomo_dst.is_file() {
+        write_atomic(&mihomo_dst, mihomo_bytes)?;
+        write_atomic(&manifest_dst, manifest_bytes)?;
+    } else if !manifest_dst.is_file() {
+        write_atomic(&manifest_dst, manifest_bytes)?;
+    }
+    let helper_dst = paths.core_dir.join("T-helper.exe");
+    let expected_helper_sha = sha256_bytes(helper_bytes);
+    let helper_matches = helper_dst.is_file()
+        && sha256_file(&helper_dst).is_ok_and(|s| s.eq_ignore_ascii_case(&expected_helper_sha));
+    if !helper_matches {
+        write_atomic(&helper_dst, helper_bytes)?;
+    }
+    Ok(())
+}
+
+pub fn current_core_version(paths: &AppPaths) -> String {
+    let manifest_path = paths.core_dir.join("core-manifest.json");
+    if let Ok(raw) = std::fs::read_to_string(&manifest_path) {
+        if let Ok(m) = serde_json::from_str::<CoreManifest>(&raw) {
+            return m.version;
+        }
+    }
+    if let Ok(core) = locate_and_verify_core(paths) {
+        return core.version;
+    }
+    "未安装".to_string()
+}
+
+#[derive(Debug, Clone)]
+pub struct CoreUpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub download_url: String,
+    pub asset_name: String,
+    pub has_update: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubReleaseResp {
+    tag_name: String,
+    #[serde(default)]
+    assets: Vec<GithubReleaseAsset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubReleaseAsset {
+    name: String,
+    browser_download_url: String,
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "android")))]
+pub async fn check_latest_mihomo(paths: &AppPaths) -> Result<CoreUpdateInfo, String> {
+    let current_version = current_core_version(paths);
+    let client = reqwest::Client::builder()
+        .user_agent("T-Client/1.0")
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("创建网络客户端失败: {e}"))?;
+    let resp = client
+        .get("https://api.github.com/repos/MetaCubeX/mihomo/releases/latest")
+        .send()
+        .await
+        .map_err(|e| format!("检查 Mihomo 最新版本失败: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("GitHub API 返回异常状态: {}", resp.status()));
+    }
+    let rel: GithubReleaseResp = resp
+        .json()
+        .await
+        .map_err(|e| format!("解析 Mihomo 版本信息失败: {e}"))?;
+    let asset = rel
+        .assets
+        .into_iter()
+        .find(|a| {
+            a.name.starts_with("mihomo-windows-amd64-compatible-")
+                && a.name.ends_with(".zip")
+        })
+        .ok_or_else(|| "未在最新 Release 中找到 Windows x64 兼容版内核包".to_string())?;
+    let has_update = !current_version.eq_ignore_ascii_case(rel.tag_name.trim());
+    Ok(CoreUpdateInfo {
+        current_version,
+        latest_version: rel.tag_name,
+        download_url: asset.browser_download_url,
+        asset_name: asset.name,
+        has_update,
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "android")))]
+pub async fn download_and_install_mihomo(
+    paths: &AppPaths,
+    info: &CoreUpdateInfo,
+) -> Result<String, String> {
+    std::fs::create_dir_all(&paths.core_dir)
+        .map_err(|e| format!("创建内核目录失败: {e}"))?;
+    let client = reqwest::Client::builder()
+        .user_agent("T-Client/1.0")
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .map_err(|e| format!("创建下载客户端失败: {e}"))?;
+    let resp = client
+        .get(&info.download_url)
+        .send()
+        .await
+        .map_err(|e| format!("下载 Mihomo 内核失败: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("下载 Mihomo 内核失败 (HTTP {})", resp.status()));
+    }
+    let zip_bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("读取内核压缩包失败: {e}"))?;
+
+    let core_dir = paths.core_dir.clone();
+    let asset_name = info.asset_name.clone();
+    let latest_version = info.latest_version.clone();
+    tokio::task::spawn_blocking(move || {
+        let zip_path = core_dir.join("mihomo-update.zip");
+        let extract_dir = core_dir.join("mihomo-extract-tmp");
+        let _ = std::fs::remove_dir_all(&extract_dir);
+        std::fs::create_dir_all(&extract_dir)
+            .map_err(|e| format!("创建解压临时目录失败: {e}"))?;
+        std::fs::write(&zip_path, &zip_bytes)
+            .map_err(|e| format!("写入内核压缩包失败: {e}"))?;
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let script = format!(
+                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+                zip_path.display(),
+                extract_dir.display()
+            );
+            let out = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-Command", &script])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .map_err(|e| format!("调用 PowerShell 解压内核失败: {e}"))?;
+            if !out.status.success() {
+                let _ = std::fs::remove_file(&zip_path);
+                let _ = std::fs::remove_dir_all(&extract_dir);
+                return Err(format!(
+                    "解压 Mihomo 内核失败: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ));
+            }
+        }
+
+        let mut exe_found: Option<PathBuf> = None;
+        if let Ok(entries) = std::fs::read_dir(&extract_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_file()
+                    && p.extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+                {
+                    exe_found = Some(p);
+                    break;
+                }
+            }
+        }
+        let exe_src = exe_found.ok_or_else(|| "压缩包内未找到可执行文件".to_string())?;
+        let new_bytes = std::fs::read(&exe_src)
+            .map_err(|e| format!("读取新内核文件失败: {e}"))?;
+        let new_sha = sha256_bytes(&new_bytes);
+        let new_size = new_bytes.len() as u64;
+        let mihomo_dst = core_dir.join("mihomo.exe");
+        write_atomic(&mihomo_dst, &new_bytes)?;
+
+        let manifest = CoreManifest {
+            version: latest_version.clone(),
+            asset_name,
+            sha256: new_sha,
+            size: new_size,
+        };
+        let manifest_json = serde_json::to_string_pretty(&manifest)
+            .map_err(|e| format!("序列化内核清单失败: {e}"))?;
+        write_atomic(&core_dir.join("core-manifest.json"), manifest_json.as_bytes())?;
+
+        let _ = std::fs::remove_file(&zip_path);
+        let _ = std::fs::remove_dir_all(&extract_dir);
+        Ok(latest_version)
+    })
+    .await
+    .map_err(|e| format!("内核更新任务异常: {e}"))?
 }
 
 #[cfg(any(target_os = "macos", target_os = "android"))]
