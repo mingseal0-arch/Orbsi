@@ -1301,15 +1301,7 @@ impl OrbsiApp {
                 }
             },
 
-            Message::ToggleGlobalRules => {
-                self.settings.use_global_rules = !self.settings.use_global_rules;
-                self.save_settings_quiet();
-                if self.is_connected() {
-                    if let Some(raw) = self.active_raw_yaml.clone() {
-                        return self.start_connect(raw);
-                    }
-                }
-            }
+            Message::ToggleGlobalRules => self.toggle_and_reconnect(|s| s.use_global_rules = !s.use_global_rules),
             #[cfg(target_os = "android")]
             Message::OpenGlobalRulesFile => {
                 if !self.importing_busy {
@@ -1378,15 +1370,7 @@ impl OrbsiApp {
                     self.banner_msg = Some((true, e));
                 }
             },
-            Message::ToggleOverrideDns => {
-                self.settings.override_dns = !self.settings.override_dns;
-                self.save_settings_quiet();
-                if self.is_connected() {
-                    if let Some(raw) = self.active_raw_yaml.clone() {
-                        return self.start_connect(raw);
-                    }
-                }
-            }
+            Message::ToggleOverrideDns => self.toggle_and_reconnect(|s| s.override_dns = !s.override_dns),
             Message::DirectRuleInputChanged(v) => {
                 self.direct_rule_draft = v;
             }
@@ -1570,42 +1554,10 @@ impl OrbsiApp {
                     }
                 }
             }
-            Message::ToggleIpv6 => {
-                self.settings.ipv6 = !self.settings.ipv6;
-                self.save_settings_quiet();
-                if self.is_connected() {
-                    if let Some(raw) = self.active_raw_yaml.clone() {
-                        return self.start_connect(raw);
-                    }
-                }
-            }
-            Message::ToggleAntiWebrtc => {
-                self.settings.anti_webrtc = !self.settings.anti_webrtc;
-                self.save_settings_quiet();
-                if self.is_connected() {
-                    if let Some(raw) = self.active_raw_yaml.clone() {
-                        return self.start_connect(raw);
-                    }
-                }
-            }
-            Message::ToggleAntiDnsLeak => {
-                self.settings.anti_dns_leak = !self.settings.anti_dns_leak;
-                self.save_settings_quiet();
-                if self.is_connected() {
-                    if let Some(raw) = self.active_raw_yaml.clone() {
-                        return self.start_connect(raw);
-                    }
-                }
-            }
-            Message::ToggleAntiIpLeak => {
-                self.settings.anti_ip_leak = !self.settings.anti_ip_leak;
-                self.save_settings_quiet();
-                if self.is_connected() {
-                    if let Some(raw) = self.active_raw_yaml.clone() {
-                        return self.start_connect(raw);
-                    }
-                }
-            }
+            Message::ToggleIpv6 => self.toggle_and_reconnect(|s| s.ipv6 = !s.ipv6),
+            Message::ToggleAntiWebrtc => self.toggle_and_reconnect(|s| s.anti_webrtc = !s.anti_webrtc),
+            Message::ToggleAntiDnsLeak => self.toggle_and_reconnect(|s| s.anti_dns_leak = !s.anti_dns_leak),
+            Message::ToggleAntiIpLeak => self.toggle_and_reconnect(|s| s.anti_ip_leak = !s.anti_ip_leak),
             Message::ClearSystemProxy => {
                 match orbsi_core::win_net::clear_system_proxy() {
                     Ok(()) => {
@@ -1616,6 +1568,9 @@ impl OrbsiApp {
                 }
             }
             Message::RuleTestInputChanged(v) => {
+                if v.trim().is_empty() {
+                    self.rule_test_result = None;
+                }
                 self.rule_test_draft = v;
             }
             Message::RunRuleTest => {
@@ -2141,6 +2096,16 @@ impl OrbsiApp {
         if self.refresh_in_flight || self.refresh_busy() { return None; }
         profile_work::earliest_refresh(&self.profiles, self.settings.active_profile_id.as_deref(),
             self.providers_due, &self.subscription_retry, self.settings.auto_refresh_hours)
+    }
+
+    fn toggle_and_reconnect(&mut self, mutate: impl FnOnce(&mut orbsi_core::config::AppSettings)) {
+        mutate(&mut self.settings);
+        self.save_settings_quiet();
+        if self.is_connected() {
+            if let Some(raw) = self.active_raw_yaml.clone() {
+                self.start_connect(raw);
+            }
+        }
     }
 
     fn refresh_connections(&mut self) {

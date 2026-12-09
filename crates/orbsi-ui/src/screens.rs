@@ -146,13 +146,7 @@ pub fn main_screen() -> AnyElement {
         menu_timer: signal(0),
     };
     let appearance = ui.observe(|a| (a.settings.theme, a.display_plan.app_scale_factor));
-    let modal = ui.observe(|a| {
-        (
-            !a.settings.disclaimer_accepted,
-            a.disclaimer_preview_open,
-            a.tutorial_step,
-        )
-    });
+    let _ = (&import_entry, &globe);
     let import_entry = element_ref();
     let globe = element_ref();
     let guided_entry =
@@ -209,41 +203,29 @@ pub fn main_screen() -> AnyElement {
                 move || c.menu_reveal.get() > 0.,
                 move || view_menu(s, c, pane),
             ))
-            .child(dynamic(move || {
-                let (first, preview, step) = modal.get();
-                if first || preview {
-                    Some(disclaimer(s, preview))
-                } else if let Some(step) = step {
-                    #[cfg(target_os = "macos")]
-                    let guide =
-                        anchored_tutorial(s, step, if step == 0 { import_entry } else { globe });
-                    #[cfg(not(target_os = "macos"))]
-                    let guide = tutorial(s, step);
-                    Some(guide)
-                } else {
-                    for (key, msg) in [
-                        ("F2", Message::OpenPane(ActivePane::Settings)),
-                        ("F3", Message::OpenPane(ActivePane::Import)),
-                        ("F4", Message::ToggleThemeQuick),
-                        ("F5", Message::CycleMode),
-                        ("F6", Message::CycleUiScale),
-                        ("F7", Message::ToggleMini),
-                        ("up", Message::StepNode(-1)),
-                        ("down", Message::StepNode(1)),
-                    ] {
-                        bind(key, msg);
-                    }
-                    let ui = Ui::get();
-                    on_key("escape", move |_| {
-                        if c.menu.get_untracked() {
-                            c.close()
-                        } else {
-                            ui.send(Message::Navigate(ActivePane::Nodes))
-                        }
-                    });
-                    None
+            .child({
+                for (key, msg) in [
+                    ("F2", Message::OpenPane(ActivePane::Settings)),
+                    ("F3", Message::OpenPane(ActivePane::Import)),
+                    ("F4", Message::ToggleThemeQuick),
+                    ("F5", Message::CycleMode),
+                    ("F6", Message::CycleUiScale),
+                    ("F7", Message::ToggleMini),
+                    ("up", Message::StepNode(-1)),
+                    ("down", Message::StepNode(1)),
+                ] {
+                    bind(key, msg);
                 }
-            }))
+                let ui = Ui::get();
+                on_key("escape", move |_| {
+                    if c.menu.get_untracked() {
+                        c.close()
+                    } else {
+                        ui.send(Message::Navigate(ActivePane::Nodes))
+                    }
+                });
+                None::<AnyElement>
+            })
     })
 }
 
@@ -916,6 +898,7 @@ fn view_menu(s: Style, c: Chrome, pane: Memo<ActivePane>) -> View {
         .child(card)
 }
 
+#[cfg(target_os = "android")]
 fn disclaimer(s: Style, preview: bool) -> AnyElement {
     if preview {
         bind("escape", Message::CloseDisclaimerPreview);
@@ -1341,8 +1324,7 @@ fn content_panes(
         .child(dynamic(move || match pane.get() {
             ActivePane::Connections => Some(panes::connections(s)),
             ActivePane::Import => Some(panes::subscriptions(s)),
-            ActivePane::About => Some(panes::about(s)),
-            ActivePane::Nodes | ActivePane::Settings => None,
+            ActivePane::Nodes | ActivePane::Settings | ActivePane::About => None,
         }))
 }
 
