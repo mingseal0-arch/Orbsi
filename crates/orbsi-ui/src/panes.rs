@@ -250,13 +250,6 @@ pub fn nodes(s: Style) -> AnyElement {
                                     }))
                         })),
                 ),
-        )
-        .child(spacer())
-        .child(
-            text(move || mode.get().hint_zh())
-                .font_family(crate::controls::UI_FONT)
-                .text_size(s.p(12.))
-                .text_color(p.text_muted),
         );
     let sub = dynamic(move || {
         let (name, n, progress, loading, delays, sort, compact) = subhead.get();
@@ -326,7 +319,6 @@ pub fn nodes(s: Style) -> AnyElement {
                     .items_center()
                     .gap(s.p(8.))
                     .child(s.text("先导入订阅或本地 YAML", 14., p.text_primary, true))
-                    .child(s.text("纯 TUN 虚拟网卡 · 不改系统代理", 12., p.text_muted, false))
                     .child(view().h(s.p(4.)))
                     .child(
                         s.row(8.)
@@ -1503,7 +1495,6 @@ pub fn settings(s: Style) -> AnyElement {
                     .child(spacer())
                     .child(s.text(status, 12., p.text_secondary, true)),
             )
-            .child(s.text("纯 TUN 虚拟网卡 · 永不写系统代理", 12., p.text_muted, false))
             .child(
                 s.row(6.)
                     .child(chip(
