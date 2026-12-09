@@ -97,11 +97,10 @@ fn reveal(open: Signal<bool>, open_secs: f32, close_secs: f32) -> Signal<f32> {
     });
     fraction
 }
-const PANES: [ActivePane; 4] = [
+const PANES: [ActivePane; 3] = [
     ActivePane::Nodes,
     ActivePane::Connections,
     ActivePane::Import,
-    ActivePane::Settings,
 ];
 fn pane_icon(p: ActivePane, selected: bool) -> I {
     match (p, selected) {
@@ -199,10 +198,6 @@ pub fn main_screen() -> AnyElement {
                     .border_color(s.pal.border)
                     .pointer_events(nsh_core::PointerEvents::None)
             }))
-            .child(when(
-                move || c.menu_reveal.get() > 0.,
-                move || view_menu(s, c, pane),
-            ))
             .child({
                 for (key, msg) in [
                     ("F2", Message::OpenPane(ActivePane::Settings)),
@@ -683,97 +678,51 @@ fn footer(
 ) -> View {
     let p = s.pal;
     let ui = Ui::get();
-    let back = ui.observe(|a| a.can_go_back());
-    let update = ui.observe(|a| a.has_unskipped_update());
-    let segment = move |w: f32| {
-        button()
-            .w(s.p(w))
-            .h_full()
-            .flex_row()
-            .items_center()
-            .justify_center()
-            .gap(s.p(6.))
-            .hover(move |v| v.bg(p.surface_hover))
-    };
+    let _ = (&c, &entry, &guided);
     let div = || view().w(s.p(1.)).h_full().bg(p.footer_btn_div);
-    let current = dynamic(move || {
-        let page = pane.get();
-        let navigate = c.navigate(match page {
-            ActivePane::Nodes => ActivePane::Connections,
-            ActivePane::Connections => ActivePane::Import,
-            ActivePane::Import => ActivePane::Settings,
-            _ => ActivePane::Nodes,
-        });
-        let finish = Ui::get().action(Message::TutorialSkip);
-        segment(76.)
-            .accessibility_label(page.label_zh())
-            .on_press(move || {
-                if guided.get_untracked() {
-                    finish();
-                }
-                navigate();
-            })
-            .child(s.image(pane_icon(page, true), 14., p.accent))
-            .child(s.text(page.label_zh(), 12., p.text_primary, true))
-            .child(
-                (update.get() && page != ActivePane::About)
-                    .then(|| view().w(s.p(5.)).h(s.p(5.)).rounded(s.p(3.)).bg(p.accent)),
-            )
-    });
-    let caret = view()
-        .h_full()
-        .on_mouse_enter(move |_: &nsh_core::MouseEvent| c.menu_hover(true, true))
-        .on_mouse_leave(move |_: &nsh_core::MouseEvent| c.menu_hover(false, false))
-        .child(
-            segment(24.)
-                .accessibility_label("选择视图")
-                .on_press(move || c.toggle_menu())
-                .child(s.image(I::CaretDownRegular, 12., p.text_secondary)),
-        );
     let dock = s
         .row(0.)
         .h(s.p(28.))
         .rounded(s.p(6.))
         .border(s.p(1.))
-        .border_color(move || {
-            if c.menu.get() {
-                p.accent
-            } else {
-                p.footer_btn_border
-            }
-        })
+        .border_color(p.footer_btn_border)
         .overflow_hidden()
         .bg(p.footer_btn_bg)
-        .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
-            if !guided.get_untracked() {
-                c.menu_hover(true, false);
-            }
-        })
-        .on_mouse_leave(move |_: &nsh_core::MouseEvent| c.menu_hover(false, false))
-        .child(view().h_full().element_ref(&entry).child(current))
-        .child(block_controls(
-            s.row(0.)
-                .h_full()
-                .child(div())
-                .child(caret)
-                .child(div())
-                .child(dynamic(move || {
-                    segment(26.)
-                        .accessibility_label("返回上一视图")
-                        .disabled(!back.get())
-                        .on_press(Ui::get().action(Message::Back))
+        .child(dynamic(move || {
+            let active = pane.get();
+            let mut row = s.row(0.).h_full();
+            for (idx, page) in PANES.into_iter().enumerate() {
+                if idx > 0 {
+                    row = row.child(div());
+                }
+                let here = active == page;
+                row = row.child(
+                    button()
+                        .px(s.p(10.))
+                        .h_full()
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .gap(s.p(5.))
+                        .bg(if here { p.accent_soft } else { p.footer_btn_bg })
+                        .hover(move |v| v.bg(p.surface_hover))
+                        .accessibility_label(page.label_zh())
+                        .on_press(Ui::get().action(Message::Navigate(page)))
                         .child(s.image(
-                            I::CaretLeftRegular,
-                            12.,
-                            if back.get() {
-                                p.text_secondary
-                            } else {
-                                p.text_muted
-                            },
+                            pane_icon(page, here),
+                            14.,
+                            if here { p.accent } else { p.text_secondary },
                         ))
-                })),
-            move || guided.get(),
-        ));
+                        .child(s.text(
+                            page.label_zh(),
+                            12.,
+                            if here { p.accent } else { p.text_primary },
+                            here,
+                        )),
+                );
+            }
+            row
+        }));
     let theme = button()
         .h(s.p(28.))
         .px(s.p(10.))
