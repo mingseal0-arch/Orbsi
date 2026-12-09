@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -66,3 +69,24 @@ jobs:
         with:
           name: T-Windows-x64
           path: target/release/T.exe
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "v0.2.2"
+          $notes = "T Windows x64 单文件版（自动内置最新稳定版 Mihomo 内核与 T-helper 服务）"
+          $exists = $true
+          try {
+            gh release view $tag *> $null
+            if ($LASTEXITCODE -ne 0) { $exists = $false }
+          } catch {
+            $exists = $false
+          }
+          if (-not $exists) {
+            gh release create $tag target/release/T.exe --title "T $tag" --notes $notes
+          } else {
+            gh release upload $tag target/release/T.exe --clobber
+          }
