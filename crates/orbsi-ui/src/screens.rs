@@ -306,8 +306,7 @@ fn titlebar(s: Style, c: Chrome, pane: Memo<ActivePane>) -> View {
                             })
                             .w(s.p(32.))
                             .h(s.p(32.)),
-                        )
-                        .child(s.text("T", 18., p.text_primary, true)),
+                        ),
                 )
                 .child(gear)
                 .child(s.icon_button(
