@@ -357,7 +357,7 @@ fn install_mac_window_commands(win: &desktop::WindowRef, ui: &Ui) {
         let sep = MenuItem::separator;
         desktop::set_application_menu(vec![
             MenuItem::submenu(
-                "Orbsi",
+                "T",
                 [
                     command("设置…", Message::Navigate(ActivePane::Settings)).shortcut("mod+,"),
                     sep(),
@@ -446,7 +446,7 @@ fn install_tray(ui: &Ui) {
             "开启 TUN 连接"
         };
         let mut items = vec![
-            MenuItem::new("显示 Orbsi 窗口").on_select(ui.action(Message::ShowMain)),
+            MenuItem::new("显示 T 窗口").on_select(ui.action(Message::ShowMain)),
             MenuItem::new(toggle)
                 .disabled(!accepted)
                 .on_select(ui.action(Message::ToggleConnect)),
@@ -475,12 +475,12 @@ fn install_tray(ui: &Ui) {
         }
         items.extend([
             MenuItem::separator(),
-            MenuItem::new("退出 Orbsi").on_select(ui.action(Message::ForceQuit)),
+            MenuItem::new("退出 T").on_select(ui.action(Message::ForceQuit)),
         ]);
         let tip = if connected {
-            format!("Orbsi · {} · {}", node.unwrap_or_default(), mode.label_zh())
+            format!("T · {} · {}", node.unwrap_or_default(), mode.label_zh())
         } else {
-            format!("Orbsi · 未连接 · {}", mode.label_zh())
+            format!("T · 未连接 · {}", mode.label_zh())
         };
         let click = ui.action(Message::ToggleVisible);
         desktop::set_tray(

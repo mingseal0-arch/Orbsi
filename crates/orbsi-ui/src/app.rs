@@ -31,10 +31,10 @@ use crate::window_win;
 use nsh_core::prelude::{background, spawn};
 use std::time::Instant;
 use tokio::sync::mpsc::UnboundedSender;
-pub const MAIN_WINDOW_TITLE: &str = "Orbsi";
-pub const MINI_WINDOW_TITLE: &str = "Orbsi · 网速";
+pub const MAIN_WINDOW_TITLE: &str = "T";
+pub const MINI_WINDOW_TITLE: &str = "T · 网速";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const SITE_URL: &str = "https://github.com/LingCore/Orbsi";
+pub const SITE_URL: &str = "https://github.com/mingseal0-arch/Orbsi";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DnsKind {
     Direct,
@@ -1865,7 +1865,7 @@ impl OrbsiApp {
                     async move {
                         tokio::task::spawn_blocking(move || {
                             orbsi_core::win_net::install_helper_via_uac(&helper_exe, &core.path)
-                                .map(|()| "Orbsi TUN 服务已安装并启动，后续开关免弹窗".to_string())
+                                .map(|()| "T TUN 服务已安装并启动，后续开关免弹窗".to_string())
                         })
                         .await
                         .unwrap_or_else(|e| Err(format!("安装线程失败: {e}")))
@@ -1890,7 +1890,7 @@ impl OrbsiApp {
                     async move {
                         tokio::task::spawn_blocking(move || {
                             orbsi_core::win_net::uninstall_helper_via_uac(&helper_exe)
-                                .map(|()| "已卸载 Orbsi TUN 权限服务".to_string())
+                                .map(|()| "已卸载 T TUN 权限服务".to_string())
                         })
                         .await
                         .unwrap_or_else(|e| Err(format!("卸载线程失败: {e}")))

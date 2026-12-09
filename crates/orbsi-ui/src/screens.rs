@@ -308,7 +308,7 @@ fn titlebar(s: Style, c: Chrome, pane: Memo<ActivePane>) -> View {
                             .w(s.p(32.))
                             .h(s.p(32.)),
                         )
-                        .child(s.text("Orbsi", 18., p.text_primary, true)),
+                        .child(s.text("T", 18., p.text_primary, true)),
                 )
                 .child(gear)
                 .child(s.icon_button(
@@ -1425,7 +1425,7 @@ pub fn phone_screen() -> AnyElement {
                     .px(px(14.))
                     .h(px(48.))
                     .bg(p.titlebar_bg)
-                    .child(s.text("Orbsi", 18., p.text_primary, true))
+                    .child(s.text("T", 18., p.text_primary, true))
                     .child(spacer())
                     .child(gear),
             );

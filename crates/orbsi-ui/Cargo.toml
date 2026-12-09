@@ -3,7 +3,7 @@ name = "orbsi-ui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Orbsi Native Shell client for Windows, macOS and Android"
+description = "T · 轻量级 Windows 纯 TUN 代理客户端"
 
 [[bin]]
 name = "orbsi"

@@ -10,7 +10,7 @@ fn main() -> std::process::ExitCode {
         AppSource::Rust(Root::of::<orbsi_ui::desktop::Orbsi>()),
         AppOptions {
             app_id: "dev.lingcore.orbsi".into(),
-            title: "Orbsi".into(),
+            title: "T".into(),
             ..Default::default()
         },
     )

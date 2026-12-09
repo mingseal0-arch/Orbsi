@@ -21,6 +21,9 @@ jobs:
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
+      - name: Generate T icons
+        run: cargo run --manifest-path tools/gen-icons/Cargo.toml --locked
+
       - name: Run orbsi-core unit tests
         run: cargo test -p orbsi-core --lib --locked
 
@@ -30,7 +33,7 @@ jobs:
       - name: Upload Windows binaries
         uses: actions/upload-artifact@v4
         with:
-          name: Orbsi-Windows-x64
+          name: T-Windows-x64
           path: |
             target/release/orbsi.exe
             target/release/orbsi-helper.exe

@@ -1517,187 +1517,80 @@ impl OrbsiLogoCanvas {
         let mut painter = Frame(Painter::new().scale(scale, scale));
         let draw = |frame: &mut Frame| {
             let s = bounds.width.min(bounds.height);
-            let cx = bounds.width * 0.5 - s * 0.025;
-            let cy = bounds.height * 0.5 + s * 0.025;
-            let moon_r = s * 0.305;
-            let sun_cx = cx + s * 0.028;
-            let sun_cy = cy - s * 0.028;
-            // Signature 2-o'clock diamond-ring flare perched right on the upper-right eclipse limb
-            let fx = sun_cx + moon_r * 0.78;
-            let fy = sun_cy - moon_r * 0.74;
+            let cx = bounds.width * 0.5;
+            let cy = bounds.height * 0.5;
+            let r = s * 0.42;
 
-            if self.is_dark {
-                // Dark theme: pure transparent ground -> smooth cosmic corona + satin obsidian moon disc
-                let corona_outer = if self.connected {
-                    rgb8(255, 110, 66)
+            // Soft outer aura when connected
+            if self.connected {
+                let glow = if self.is_dark {
+                    rgb8(56, 189, 248)
                 } else {
-                    rgb8(96, 150, 255)
+                    rgb8(37, 99, 235)
                 };
-                let corona_mid = if self.connected {
-                    rgb8(255, 196, 156)
-                } else {
-                    rgb8(192, 218, 255)
-                };
-
-                // Ultra-soft feathered outer corona bloom (8 micro-steps -> Gaussian-like falloff, zero rings)
-                for i in 0..8 {
-                    let frac = i as f32 / 7.0; // 0 = outermost, 1 = inner
-                    let r = s * (0.475 - frac * 0.125);
-                    let a = 0.022 + frac * frac * 0.075;
-                    let col = if frac > 0.65 {
-                        corona_mid
-                    } else {
-                        corona_outer
-                    };
-                    frame.fill(
-                        &Path::circle(Point::new(sun_cx, sun_cy), r),
-                        with_alpha(col, a),
-                    );
-                }
-
-                // Luminous solar corona rim hugging the moon disc
-                frame.fill(
-                    &Path::circle(Point::new(sun_cx, sun_cy), moon_r * 1.105),
-                    rgba(1.0, 0.99, 0.96, 0.94),
-                );
-                frame.stroke(
-                    &Path::circle(Point::new(cx, cy), moon_r * 1.025),
-                    Stroke::default()
-                        .with_width((s * 0.040).max(1.1))
-                        .with_color(rgba(0.92, 0.96, 1.0, 0.78)),
-                );
-
-                // Smooth satin obsidian moon disc (true linear spherical gradient — zero hard inner highlight)
-                let moon_grad = Linear::new(
-                    Point::new(cx - moon_r * 0.95, cy - moon_r * 0.95),
-                    Point::new(cx + moon_r * 0.95, cy + moon_r * 0.95),
-                )
-                .add_stop(0.0, rgb8(34, 40, 54))
-                .add_stop(0.38, rgb8(16, 19, 28))
-                .add_stop(0.76, rgb8(9, 11, 17))
-                .add_stop(1.0, rgb8(5, 7, 11));
-                frame.fill(&Path::circle(Point::new(cx, cy), moon_r), moon_grad);
-
-                // 2-o'clock diamond-ring bloom & tilted 4-point star flare
-                for i in 0..5 {
-                    let frac = i as f32 / 4.0;
-                    let r = s * (0.18 - frac * 0.10);
-                    let a = 0.06 + frac * frac * 0.16;
-                    frame.fill(
-                        &Path::circle(Point::new(fx, fy), r),
-                        with_alpha(corona_mid, a),
-                    );
-                }
-                draw_eclipse_flare(
-                    frame,
-                    fx,
-                    fy,
-                    s * 0.21,
-                    s * 0.038,
-                    -0.24,
-                    rgba(0.88, 0.94, 1.0, 0.70),
-                );
-                draw_eclipse_flare(frame, fx, fy, s * 0.145, s * 0.024, -0.24, white());
-                frame.fill(&Path::circle(Point::new(fx, fy), s * 0.050), white());
-            } else {
-                // Light theme: refined warm solar-amber / champagne-gold corona (natural solar eclipse
-                // radiance on white — soft feathered glow, satin obsidian disc, crisp starlight flare).
-                let gold_outer = rgb8(245, 158, 11); // warm solar amber
-                let gold_warm = rgb8(251, 191, 36); // radiant champagne gold
-                let amber_rim = rgb8(217, 119, 6); // burnished amber contrast rim
-
-                // Ultra-soft feathered golden corona bloom (9 micro-steps -> seamless fade into white)
-                let boost = if self.connected { 1.18 } else { 1.0 };
-                for i in 0..9 {
-                    let frac = i as f32 / 8.0;
-                    let r = s * (0.475 - frac * 0.13);
-                    let a = ((0.016 + frac * frac * 0.088) * boost).min(0.18);
-                    let col = if frac < 0.45 { gold_warm } else { gold_outer };
-                    frame.fill(
-                        &Path::circle(Point::new(sun_cx, sun_cy), r),
-                        with_alpha(col, a),
-                    );
-                }
-
-                // Radiant warm-white-to-solar-gold crescent corona behind the dark disc
-                let corona_grad =
-                    Linear::new(Point::new(fx, fy), Point::new(cx - moon_r, cy + moon_r))
-                        .add_stop(0.0, rgb8(255, 250, 232))
-                        .add_stop(0.32, rgb8(252, 206, 84))
-                        .add_stop(0.72, gold_outer)
-                        .add_stop(1.0, with_alpha(amber_rim, 0.85));
-                frame.fill(
-                    &Path::circle(Point::new(sun_cx, sun_cy), moon_r * 1.135),
-                    corona_grad,
-                );
-                // Subtle warm-gold contour hugging the lower-left edge so the full ring reads cleanly
-                frame.stroke(
-                    &Path::circle(Point::new(cx, cy), moon_r * 1.035),
-                    Stroke::default()
-                        .with_width((s * 0.036).max(1.0))
-                        .with_color(with_alpha(amber_rim, 0.46)),
-                );
-
-                // Smooth satin obsidian moon disc (true linear spherical gradient — zero hard inner highlight)
-                let moon_grad = Linear::new(
-                    Point::new(cx - moon_r * 0.95, cy - moon_r * 0.95),
-                    Point::new(cx + moon_r * 0.95, cy + moon_r * 0.95),
-                )
-                .add_stop(0.0, rgb8(48, 54, 68))
-                .add_stop(0.38, rgb8(23, 27, 38))
-                .add_stop(0.78, rgb8(12, 15, 22))
-                .add_stop(1.0, rgb8(7, 9, 14));
-                frame.fill(&Path::circle(Point::new(cx, cy), moon_r), moon_grad);
-
-                // 2-o'clock diamond-ring flare: soft golden bloom + delicate gold/white 4-point star
-                for i in 0..5 {
-                    let frac = i as f32 / 4.0;
-                    let r = s * (0.185 - frac * 0.105);
-                    let a = 0.05 + frac * frac * 0.18;
-                    frame.fill(
-                        &Path::circle(Point::new(fx, fy), r),
-                        with_alpha(gold_outer, a),
-                    );
-                }
-                draw_eclipse_flare(
-                    frame,
-                    fx,
-                    fy,
-                    s * 0.205,
-                    s * 0.034,
-                    -0.24,
-                    with_alpha(amber_rim, 0.72),
-                );
-                draw_eclipse_flare(frame, fx, fy, s * 0.155, s * 0.025, -0.24, gold_warm);
-                draw_eclipse_flare(frame, fx, fy, s * 0.115, s * 0.018, -0.24, white());
-                frame.fill(&Path::circle(Point::new(fx, fy), s * 0.044), white());
+                frame.fill(&Path::circle(Point::new(cx, cy), r * 1.18), with_alpha(glow, 0.16));
             }
+
+            // Deep navy-to-indigo circular badge matching the T icon
+            let bg_grad = Linear::new(
+                Point::new(cx - r, cy - r),
+                Point::new(cx + r, cy + r),
+            )
+            .add_stop(0.0, rgb8(15, 23, 42))
+            .add_stop(0.55, rgb8(30, 58, 138))
+            .add_stop(1.0, rgb8(37, 99, 235));
+            frame.fill(&Path::circle(Point::new(cx, cy), r), bg_grad);
+
+            let rim_col = if self.connected {
+                rgb8(96, 165, 250)
+            } else if self.is_dark {
+                rgba(0.58, 0.72, 0.96, 0.45)
+            } else {
+                rgba(0.15, 0.39, 0.92, 0.38)
+            };
+            frame.stroke(
+                &Path::circle(Point::new(cx, cy), r * 0.96),
+                Stroke::default()
+                    .with_width((s * 0.04).max(1.0))
+                    .with_color(rim_col),
+            );
+
+            // Crisp geometric white "T" monogram (top bar + vertical stem)
+            let bar_w = s * 0.46;
+            let bar_h = s * 0.105;
+            let stem_w = s * 0.125;
+            let stem_h = s * 0.37;
+            let top_y = cy - s * 0.215;
+
+            let top_bar = Path::new(|b| {
+                let x0 = cx - bar_w * 0.5;
+                let x1 = cx + bar_w * 0.5;
+                let y0 = top_y;
+                let y1 = top_y + bar_h;
+                b.move_to(Point::new(x0, y0));
+                b.line_to(Point::new(x1, y0));
+                b.line_to(Point::new(x1, y1));
+                b.line_to(Point::new(x0, y1));
+                b.close();
+            });
+            frame.fill(&top_bar, white());
+
+            let stem = Path::new(|b| {
+                let x0 = cx - stem_w * 0.5;
+                let x1 = cx + stem_w * 0.5;
+                let y0 = top_y + bar_h * 0.85;
+                let y1 = y0 + stem_h;
+                b.move_to(Point::new(x0, y0));
+                b.line_to(Point::new(x1, y0));
+                b.line_to(Point::new(x1, y1));
+                b.line_to(Point::new(x0, y1));
+                b.close();
+            });
+            frame.fill(&stem, white());
         };
         draw(&mut painter);
         painter.0
     }
-}
-
-fn draw_eclipse_flare(
-    frame: &mut Frame,
-    cx: f32,
-    cy: f32,
-    arm: f32,
-    waist: f32,
-    tilt: f32,
-    col: Color,
-) {
-    let (ct, st) = (tilt.cos(), tilt.sin());
-    let rot = |x: f32, y: f32| -> Point { Point::new(cx + x * ct - y * st, cy + x * st + y * ct) };
-    let star = Path::new(|b| {
-        b.move_to(rot(arm, 0.0));
-        b.quadratic_curve_to(rot(waist, -waist), rot(0.0, -arm));
-        b.quadratic_curve_to(rot(-waist, -waist), rot(-arm, 0.0));
-        b.quadratic_curve_to(rot(-waist, waist), rot(0.0, arm));
-        b.quadratic_curve_to(rot(waist, waist), rot(arm, 0.0));
-        b.close();
-    });
-    frame.fill(&star, col);
 }
 
 /* ============================================================================
