@@ -1788,6 +1788,7 @@ fn merge_process_and_net_rules(processes: &[String], net_rules: &[String]) -> Ve
 
 /// Reads recent DNS / routing log lines from the active Mihomo runtime log file.
 pub fn read_recent_dns_logs(paths: &AppPaths) -> Vec<String> {
+    use std::io::{Read, Seek, SeekFrom};
     let log_path = paths.runtime_log_path();
     let Ok(mut f) = fs::File::open(&log_path) else {
         return Vec::new();
@@ -1823,7 +1824,7 @@ pub fn export_diagnostics_report(
     conn_status: &str,
 ) -> Result<std::path::PathBuf, String> {
     let ts = crate::config::now_epoch_secs();
-    let out_path = paths.data_dir.join(format!("diagnostics-{ts}.txt"));
+    let out_path = paths.root.join(format!("diagnostics-{ts}.txt"));
     let mut report = String::new();
     report.push_str("=== T 诊断报告 (已脱敏) ===\n");
     report.push_str(&format!("时间(Unix): {ts}\n"));
