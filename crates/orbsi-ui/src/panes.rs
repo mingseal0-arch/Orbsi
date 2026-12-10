@@ -474,7 +474,7 @@ fn node_list(s: Style, count: Memo<usize>, compact_now: bool) -> View {
                 let n = &all[i];
                 let disp = alias_map.get(&n.name).map(String::as_str).unwrap_or("");
                 q.is_empty()
-                    || [n.name.as_str(), disp, n.region_code.as_str(), n.protocol]
+                    || [n.name.as_str(), disp, n.region_code.as_str(), n.protocol.as_str()]
                         .iter()
                         .any(|v| v.to_lowercase().contains(&q))
             })
