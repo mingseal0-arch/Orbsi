@@ -777,8 +777,9 @@ fn resolve_direct_dns_values(direct_dns: &[String]) -> Vec<Value> {
     if direct_dns.is_empty() {
         return vec![
             Value::String("system".into()),
-            Value::String("223.5.5.5#DIRECT".into()),
-            Value::String("119.29.29.29#DIRECT".into()),
+            Value::String("quic://dns.alidns.com#DIRECT".into()),
+            Value::String("https://223.5.5.5/dns-query#DIRECT".into()),
+            Value::String("tls://1.12.12.12#DIRECT".into()),
         ];
     }
     direct_dns
@@ -920,8 +921,10 @@ fn build_stable_redir_dns(
     apply_direct_rule_dns_policy(&mut dns, direct_rules, &domestic_dns);
     let nameservers: Vec<Value> = if proxy_dns.is_empty() {
         vec![
-            Value::String(format!("tcp://8.8.8.8#{proxy_tag}")),
-            Value::String(format!("tcp://1.1.1.1#{proxy_tag}")),
+            Value::String(format!("https://dns.google/dns-query#{proxy_tag}")),
+            Value::String(format!("https://cloudflare-dns.com/dns-query#{proxy_tag}")),
+            Value::String(format!("tls://8.8.8.8#{proxy_tag}")),
+            Value::String(format!("tls://1.1.1.1#{proxy_tag}")),
         ]
     } else {
         proxy_dns
@@ -2555,7 +2558,7 @@ dns: {enable: true, listen: 0.0.0.0:5053, nameserver: [127.0.0.1]}
         );
         assert_eq!(
             parsed["dns"]["nameserver"][0].as_str(),
-            Some("tcp://8.8.8.8#节点选择")
+            Some("https://dns.google/dns-query#节点选择")
         );
         assert_eq!(parsed["sniffer"]["enable"].as_bool(), Some(true));
         assert_eq!(parsed["tun"]["stack"].as_str(), Some("mixed"));
@@ -2626,7 +2629,7 @@ rules:
         );
         assert_eq!(
             parsed["dns"]["nameserver"][0].as_str(),
-            Some("tcp://8.8.8.8#Proxy")
+            Some("https://dns.google/dns-query#Proxy")
         );
         // Compound AND(...(PROCESS-NAME,...)) rule must activate find-process-mode: strict
         assert_eq!(parsed["find-process-mode"].as_str(), Some("strict"));

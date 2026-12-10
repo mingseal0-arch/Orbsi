@@ -1498,8 +1498,8 @@ pub fn settings(s: Style) -> AnyElement {
                 ))
                 .child(dns_group(
                     "代理 DNS（海外与代理地址）",
-                    "留空默认 tcp://8.8.8.8",
-                    "如 tcp://8.8.8.8 或 https://dns.google/dns-query…",
+                    "留空默认 DoH / DoT",
+                    "如 https://dns.google/dns-query 或 tls://8.8.8.8…",
                     DnsKind::Proxy,
                     proxy_dns_draft,
                     proxy_dns,
