@@ -1345,13 +1345,6 @@ pub fn settings(s: Style) -> AnyElement {
     let proxy_dns = ui.observe(|a| a.settings.proxy_dns.clone());
     #[cfg(not(target_os = "android"))]
     let pref = ui.observe(|a| a.settings.ui_scale_percent);
-    #[cfg(not(target_os = "android"))]
-    let scale = ui.observe(|a| {
-        let plan = a.display_plan;
-        if cfg!(target_os = "macos") {
-            format!("{}×{} 像素 · 界面缩放 {:.0}%", plan.monitor.phys_w, plan.monitor.phys_h, plan.app_scale_factor * 100.)
-        } else { plan.summary_zh() }
-    });
     #[cfg(windows)]
     let helper = ui.observe(|a| (a.helper_state.clone(), a.helper_busy));
     #[cfg(windows)]
@@ -2304,7 +2297,7 @@ pub fn settings_modal(s: Style) -> AnyElement {
 
         Some(
             layer()
-                .bg(rgba(0., 0., 0., 0.45))
+                .bg(rgba(0x00000073))
                 .items_center()
                 .justify_center()
                 .p(s.p(16.))
