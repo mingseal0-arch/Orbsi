@@ -32,6 +32,13 @@ pub const MINI_WINDOW_TITLE: &str = "T · 网速";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const SITE_URL: &str = "https://github.com/mingseal0-arch/Orbsi";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsModal {
+    Rules,
+    Dns,
+    Process,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnSort {
     Traffic,
     Upload,
@@ -209,6 +216,11 @@ pub enum Message {
     CycleHotkey,
     HotkeyToggle,
     ExportDiagnostics,
+    OpenSettingsModal(SettingsModal),
+    CloseSettingsModal,
+    RefreshLocalProcesses,
+    LocalProcessesLoaded(Vec<String>),
+    LocalProcessQueryChanged(String),
     RefreshConnections,
     ConnectionsLoaded(u64, Result<Vec<orbsi_core::mihomo::ActiveConnection>, String>),
     CloseConnection(String),
@@ -377,6 +389,9 @@ pub struct OrbsiApp {
     pub(super) rename_profile_draft: String,
     pub(super) rename_node_target: Option<String>,
     pub(super) rename_node_draft: String,
+    pub(super) settings_modal: Option<SettingsModal>,
+    pub(super) local_processes: Vec<String>,
+    pub(super) local_process_query: String,
     connections_in_flight: bool,
     pub(super) sort_by_delay: bool,
     pub(super) speed_down_bps: u64,
@@ -473,6 +488,9 @@ impl OrbsiApp {
             rename_profile_draft: String::new(),
             rename_node_target: None,
             rename_node_draft: String::new(),
+            settings_modal: None,
+            local_processes: Vec::new(),
+            local_process_query: String::new(),
             connections_in_flight: false,
             sort_by_delay: false,
             speed_down_bps: 0,
@@ -1644,6 +1662,32 @@ impl OrbsiApp {
                     }
                     Err(e) => self.banner_msg = Some((true, e)),
                 }
+            }
+            Message::OpenSettingsModal(modal) => {
+                self.settings_modal = Some(modal);
+                if modal == SettingsModal::Process {
+                    self.update(Message::RefreshLocalProcesses);
+                }
+            }
+            Message::CloseSettingsModal => {
+                self.settings_modal = None;
+            }
+            Message::RefreshLocalProcesses => {
+                #[cfg(windows)]
+                self.perform(
+                    async move {
+                        tokio::task::spawn_blocking(window_win::list_running_processes)
+                            .await
+                            .unwrap_or_default()
+                    },
+                    Message::LocalProcessesLoaded,
+                );
+            }
+            Message::LocalProcessesLoaded(list) => {
+                self.local_processes = list;
+            }
+            Message::LocalProcessQueryChanged(q) => {
+                self.local_process_query = q;
             }
             Message::RefreshConnections => {
                 if self.is_connected() {

@@ -1,5 +1,5 @@
 use crate::{
-    app::{ActivePane, ConnSort, DnsKind, Message},
+    app::{ActivePane, ConnSort, DnsKind, Message, SettingsModal},
     controls::{Style, layer, spacer},
     desktop::Ui,
     format::{format_bytes, format_delay, subscription_expiry, subscription_quota, truncate_visual},
@@ -1318,12 +1318,8 @@ pub fn settings(s: Style) -> AnyElement {
     let ui = Ui::get();
     let rules = ui.observe(|a| a.settings.use_global_rules);
     let override_dns = ui.observe(|a| a.settings.override_dns);
-    let direct_draft = ui.observe(|a| a.direct_rule_draft.clone());
-    let rule_test_draft = ui.observe(|a| a.rule_test_draft.clone());
-    let rule_test_result = ui.observe(|a| a.rule_test_result.clone());
     let direct_rules = ui.observe(|a| a.settings.direct_rules.clone());
     let proxy_rules = ui.observe(|a| a.settings.proxy_rules.clone());
-    let proc_draft = ui.observe(|a| a.process_rule_draft.clone());
     let proc_direct_rules = ui.observe(|a| a.settings.process_direct_rules.clone());
     let proc_proxy_rules = ui.observe(|a| a.settings.process_proxy_rules.clone());
     let kill_switch_engaged = ui.observe(|a| a.kill_switch_engaged);
@@ -1335,9 +1331,7 @@ pub fn settings(s: Style) -> AnyElement {
             a.core_update_info.clone(),
         )
     });
-    let direct_dns_draft = ui.observe(|a| a.direct_dns_draft.clone());
     let direct_dns = ui.observe(|a| a.settings.direct_dns.clone());
-    let proxy_dns_draft = ui.observe(|a| a.proxy_dns_draft.clone());
     let proxy_dns = ui.observe(|a| a.settings.proxy_dns.clone());
     #[cfg(not(target_os = "android"))]
     let pref = ui.observe(|a| a.settings.ui_scale_percent);
@@ -1393,142 +1387,55 @@ pub fn settings(s: Style) -> AnyElement {
                 .child(action("恢复默认", None, Message::ResetGlobalRulesFile))
         },
     );
-    let direct_section = {
-        let chips = dynamic(move || {
-            let direct_items = direct_rules.get();
-            let proxy_items = proxy_rules.get();
-            if direct_items.is_empty() && proxy_items.is_empty() {
-                return None;
-            }
-            let mut row = s.row(5.).flex_wrap();
-            for item in direct_items {
-                let rm = item.clone();
-                row = row.child(removable_chip(
-                    s,
-                    item,
-                    p.border,
-                    p.text_secondary,
-                    Message::RemoveDirectRule(rm),
-                ));
-            }
-            for item in proxy_items {
-                let rm = item.clone();
-                row = row.child(removable_chip(
-                    s,
-                    format!("代理 · {item}"),
-                    p.accent,
-                    p.accent,
-                    Message::RemoveProxyRule(rm),
-                ));
-            }
-            Some(row)
-        });
-        s.card()
-            .px(s.p(9.))
-            .py(s.p(6.))
-            .gap(s.p(5.))
-            .child(
-                s.row(6.)
-                    .items_center()
-                    .child(s.image(I::GlobeSimpleDuotone, 15., p.accent))
-                    .child(s.text("直连地址 / 域名", 12., p.text_primary, true)),
-            )
-            .child(
-                s.row(6.)
-                    .child(s.field(
-                        "输入域名或 IP（如 example.com 或 10.0.0.0/8）…",
-                        direct_draft,
-                        Message::DirectRuleInputChanged,
-                        Some(Message::AddDirectRule),
-                    ))
-                    .child(s.action("添加", None, Message::AddDirectRule, 27., 12., true, true)),
-            )
-            .child(chips)
-            .child(
-                s.row(6.)
-                    .child(s.field(
-                        "规则命中自测（输入域名或 IP）…",
-                        rule_test_draft,
-                        Message::RuleTestInputChanged,
-                        Some(Message::RunRuleTest),
-                    ))
-                    .child(s.action("测试", None, Message::RunRuleTest, 27., 12., false, true)),
-            )
-            .child(dynamic(move || {
-                rule_test_result
-                    .get()
-                    .map(|res| s.text(res, 11.5, p.text_secondary, false))
-            }))
-    };
+    let direct_section = s
+        .card()
+        .px(s.p(9.))
+        .py(s.p(6.))
+        .flex_row()
+        .items_center()
+        .gap(s.p(8.))
+        .child(s.image(I::GlobeSimpleDuotone, 17., p.accent))
+        .child(
+            s.text("直连地址 / 域名", 12., p.text_primary, true)
+                .flex_1(),
+        )
+        .child(dynamic(move || {
+            let total = direct_rules.get().len() + proxy_rules.get().len();
+            (total > 0).then(|| s.text(format!("{total} 条"), 11., p.text_muted, false))
+        }))
+        .child(chip(
+            s,
+            "管理规则",
+            Some(I::SlidersHorizontalDuotone),
+            Message::OpenSettingsModal(SettingsModal::Rules),
+            false,
+            true,
+        ));
     let dns_section = when(
         move || override_dns.get(),
         move || {
-            let dns_group = |title: &'static str,
-                             hint: &'static str,
-                             placeholder: &'static str,
-                             kind: DnsKind,
-                             draft: Memo<String>,
-                             list: Memo<Vec<String>>,
-                             on_change: fn(String) -> Message| {
-                let chips = dynamic(move || {
-                    let items = list.get();
-                    if items.is_empty() {
-                        return None;
-                    }
-                    let mut row = s.row(5.).flex_wrap();
-                    for item in items {
-                        let rm = item.clone();
-                        row = row.child(removable_chip(
-                            s,
-                            item,
-                            p.border,
-                            p.text_secondary,
-                            Message::RemoveDnsEntry(kind, rm),
-                        ));
-                    }
-                    Some(row)
-                });
-                view()
-                    .gap(s.p(4.))
-                    .child(
-                        s.row(6.)
-                            .justify_between()
-                            .child(s.text(title, 12., p.text_primary, true))
-                            .child((!hint.is_empty()).then(|| s.text(hint, 11., p.text_muted, false))),
-                    )
-                    .child(
-                        s.row(6.)
-                            .child(s.field(
-                                placeholder,
-                                draft,
-                                on_change,
-                                Some(Message::AddDnsEntry(kind)),
-                            ))
-                            .child(s.action("添加", None, Message::AddDnsEntry(kind), 27., 12., true, true)),
-                    )
-                    .child(chips)
-            };
             s.card()
                 .px(s.p(9.))
                 .py(s.p(6.))
-                .gap(s.p(7.))
-                .child(dns_group(
-                    "直连 DNS（国内与直连地址）",
-                    "",
-                    "如 223.5.5.5 或 https://223.5.5.5/dns-query…",
-                    DnsKind::Direct,
-                    direct_dns_draft,
-                    direct_dns,
-                    Message::DirectDnsInputChanged,
-                ))
-                .child(dns_group(
-                    "代理 DNS（海外与代理地址）",
-                    "",
-                    "如 https://dns.google/dns-query 或 tls://8.8.8.8…",
-                    DnsKind::Proxy,
-                    proxy_dns_draft,
-                    proxy_dns,
-                    Message::ProxyDnsInputChanged,
+                .flex_row()
+                .items_center()
+                .gap(s.p(8.))
+                .child(s.image(I::ShieldCheckDuotone, 17., p.accent))
+                .child(
+                    s.text("直连 / 代理 DNS", 12., p.text_primary, true)
+                        .flex_1(),
+                )
+                .child(dynamic(move || {
+                    let total = direct_dns.get().len() + proxy_dns.get().len();
+                    (total > 0).then(|| s.text(format!("{total} 项"), 11., p.text_muted, false))
+                }))
+                .child(chip(
+                    s,
+                    "管理 DNS",
+                    Some(I::SlidersHorizontalDuotone),
+                    Message::OpenSettingsModal(SettingsModal::Dns),
+                    false,
+                    true,
                 ))
         },
     );
@@ -1740,84 +1647,26 @@ pub fn settings(s: Style) -> AnyElement {
             s.card()
                 .px(s.p(9.))
                 .py(s.p(6.))
-                .gap(s.p(5.))
+                .flex_row()
+                .items_center()
+                .gap(s.p(8.))
+                .child(s.image(I::FoldersDuotone, 17., p.accent))
                 .child(
-                    s.row(6.)
-                        .items_center()
-                        .child(s.image(I::FoldersDuotone, 15., p.accent))
-                        .child(s.text("进程级分流规则", 12., p.text_primary, true)),
-                )
-                .child(
-                    s.row(6.)
-                        .child(s.field(
-                            "输入进程名（如 qbittorrent.exe）…",
-                            proc_draft,
-                            Message::ProcessInputChanged,
-                            Some(Message::AddProcessRule {
-                                direct: true,
-                                name: None,
-                            }),
-                        ))
-                        .child(s.action(
-                            "直连",
-                            None,
-                            Message::AddProcessRule {
-                                direct: true,
-                                name: None,
-                            },
-                            27.,
-                            12.,
-                            true,
-                            true,
-                        ))
-                        .child(s.action(
-                            "代理",
-                            None,
-                            Message::AddProcessRule {
-                                direct: false,
-                                name: None,
-                            },
-                            27.,
-                            12.,
-                            false,
-                            true,
-                        )),
+                    s.text("进程级分流规则", 12., p.text_primary, true)
+                        .flex_1(),
                 )
                 .child(dynamic(move || {
-                    let d_items = proc_direct_rules.get();
-                    let p_items = proc_proxy_rules.get();
-                    if d_items.is_empty() && p_items.is_empty() {
-                        return None;
-                    }
-                    let mut row = s.row(5.).flex_wrap();
-                    for item in d_items {
-                        let rm = item.clone();
-                        row = row.child(removable_chip(
-                            s,
-                            format!("直连 · {item}"),
-                            p.border,
-                            p.text_secondary,
-                            Message::RemoveProcessRule {
-                                direct: true,
-                                name: rm,
-                            },
-                        ));
-                    }
-                    for item in p_items {
-                        let rm = item.clone();
-                        row = row.child(removable_chip(
-                            s,
-                            format!("代理 · {item}"),
-                            p.accent,
-                            p.accent,
-                            Message::RemoveProcessRule {
-                                direct: false,
-                                name: rm,
-                            },
-                        ));
-                    }
-                    Some(row)
-                })),
+                    let total = proc_direct_rules.get().len() + proc_proxy_rules.get().len();
+                    (total > 0).then(|| s.text(format!("{total} 个"), 11., p.text_muted, false))
+                }))
+                .child(chip(
+                    s,
+                    "管理进程",
+                    Some(I::SlidersHorizontalDuotone),
+                    Message::OpenSettingsModal(SettingsModal::Process),
+                    false,
+                    true,
+                )),
         )
         .child(toggle(
             s,
@@ -1967,5 +1816,353 @@ pub fn settings(s: Style) -> AnyElement {
         .child(header(s, "偏好设置"))
         .child(crate::controls::scroll_body(s, body))
         .into_element()
+}
+
+pub fn settings_modal(s: Style) -> AnyElement {
+    let ui = Ui::get();
+    let p = s.pal;
+    let modal = ui.observe(|a| a.settings_modal);
+    let direct_draft = ui.observe(|a| a.direct_rule_draft.clone());
+    let rule_test_draft = ui.observe(|a| a.rule_test_draft.clone());
+    let rule_test_result = ui.observe(|a| a.rule_test_result.clone());
+    let direct_rules = ui.observe(|a| a.settings.direct_rules.clone());
+    let proxy_rules = ui.observe(|a| a.settings.proxy_rules.clone());
+    let direct_dns_draft = ui.observe(|a| a.direct_dns_draft.clone());
+    let direct_dns = ui.observe(|a| a.settings.direct_dns.clone());
+    let proxy_dns_draft = ui.observe(|a| a.proxy_dns_draft.clone());
+    let proxy_dns = ui.observe(|a| a.settings.proxy_dns.clone());
+    let proc_draft = ui.observe(|a| a.process_rule_draft.clone());
+    let proc_direct_rules = ui.observe(|a| a.settings.process_direct_rules.clone());
+    let proc_proxy_rules = ui.observe(|a| a.settings.process_proxy_rules.clone());
+    let local_procs = ui.observe(|a| a.local_processes.clone());
+    let local_proc_query = ui.observe(|a| a.local_process_query.clone());
+
+    dynamic(move || {
+        let Some(kind) = modal.get() else {
+            return None;
+        };
+        let (icon, title) = match kind {
+            SettingsModal::Rules => (I::GlobeSimpleDuotone, "管理直连地址 / 域名"),
+            SettingsModal::Dns => (I::ShieldCheckDuotone, "管理直连 / 代理 DNS"),
+            SettingsModal::Process => (I::FoldersDuotone, "管理进程级分流规则"),
+        };
+        let header_row = s
+            .row(8.)
+            .items_center()
+            .child(s.image(icon, 16., p.accent))
+            .child(s.text(title, 14., p.text_primary, true).flex_1())
+            .child(
+                button()
+                    .w(s.p(24.))
+                    .h(s.p(24.))
+                    .rounded(s.p(5.))
+                    .items_center()
+                    .justify_center()
+                    .hover(move |v| v.bg(p.surface_hover))
+                    .accessibility_label("关闭")
+                    .on_press(Ui::get().action(Message::CloseSettingsModal))
+                    .child(s.image(I::XRegular, 14., p.text_secondary)),
+            );
+
+        let content: View = match kind {
+            SettingsModal::Rules => {
+                let chips = dynamic(move || {
+                    let direct_items = direct_rules.get();
+                    let proxy_items = proxy_rules.get();
+                    if direct_items.is_empty() && proxy_items.is_empty() {
+                        return None;
+                    }
+                    let mut row = s.row(5.).flex_wrap();
+                    for item in direct_items {
+                        let rm = item.clone();
+                        row = row.child(removable_chip(
+                            s,
+                            item,
+                            p.border,
+                            p.text_secondary,
+                            Message::RemoveDirectRule(rm),
+                        ));
+                    }
+                    for item in proxy_items {
+                        let rm = item.clone();
+                        row = row.child(removable_chip(
+                            s,
+                            format!("代理 · {item}"),
+                            p.accent,
+                            p.accent,
+                            Message::RemoveProxyRule(rm),
+                        ));
+                    }
+                    Some(row)
+                });
+                view()
+                    .gap(s.p(8.))
+                    .child(
+                        s.row(6.)
+                            .child(s.field(
+                                "输入域名或 IP（如 example.com 或 10.0.0.0/8）…",
+                                direct_draft,
+                                Message::DirectRuleInputChanged,
+                                Some(Message::AddDirectRule),
+                            ))
+                            .child(s.action("添加", None, Message::AddDirectRule, 27., 12., true, true)),
+                    )
+                    .child(chips)
+                    .child(
+                        s.row(6.)
+                            .child(s.field(
+                                "规则命中自测（输入域名或 IP）…",
+                                rule_test_draft,
+                                Message::RuleTestInputChanged,
+                                Some(Message::RunRuleTest),
+                            ))
+                            .child(s.action("测试", None, Message::RunRuleTest, 27., 12., false, true)),
+                    )
+                    .child(dynamic(move || {
+                        rule_test_result
+                            .get()
+                            .map(|res| s.text(res, 11.5, p.text_secondary, false))
+                    }))
+            }
+            SettingsModal::Dns => {
+                let dns_group = |label: &'static str,
+                                 placeholder: &'static str,
+                                 dns_kind: DnsKind,
+                                 draft: Memo<String>,
+                                 list: Memo<Vec<String>>,
+                                 on_change: fn(String) -> Message| {
+                    let chips = dynamic(move || {
+                        let items = list.get();
+                        if items.is_empty() {
+                            return None;
+                        }
+                        let mut row = s.row(5.).flex_wrap();
+                        for item in items {
+                            let rm = item.clone();
+                            row = row.child(removable_chip(
+                                s,
+                                item,
+                                p.border,
+                                p.text_secondary,
+                                Message::RemoveDnsEntry(dns_kind, rm),
+                            ));
+                        }
+                        Some(row)
+                    });
+                    view()
+                        .gap(s.p(5.))
+                        .child(s.text(label, 12., p.text_primary, true))
+                        .child(
+                            s.row(6.)
+                                .child(s.field(
+                                    placeholder,
+                                    draft,
+                                    on_change,
+                                    Some(Message::AddDnsEntry(dns_kind)),
+                                ))
+                                .child(s.action(
+                                    "添加",
+                                    None,
+                                    Message::AddDnsEntry(dns_kind),
+                                    27.,
+                                    12.,
+                                    true,
+                                    true,
+                                )),
+                        )
+                        .child(chips)
+                };
+                view()
+                    .gap(s.p(10.))
+                    .child(dns_group(
+                        "直连 DNS（国内与直连地址）",
+                        "如 223.5.5.5 或 https://223.5.5.5/dns-query…",
+                        DnsKind::Direct,
+                        direct_dns_draft,
+                        direct_dns,
+                        Message::DirectDnsInputChanged,
+                    ))
+                    .child(dns_group(
+                        "代理 DNS（海外与代理地址）",
+                        "如 https://dns.google/dns-query 或 tls://8.8.8.8…",
+                        DnsKind::Proxy,
+                        proxy_dns_draft,
+                        proxy_dns,
+                        Message::ProxyDnsInputChanged,
+                    ))
+            }
+            SettingsModal::Process => {
+                let configured_chips = dynamic(move || {
+                    let d_items = proc_direct_rules.get();
+                    let p_items = proc_proxy_rules.get();
+                    if d_items.is_empty() && p_items.is_empty() {
+                        return None;
+                    }
+                    let mut row = s.row(5.).flex_wrap();
+                    for item in d_items {
+                        let rm = item.clone();
+                        row = row.child(removable_chip(
+                            s,
+                            format!("直连 · {item}"),
+                            p.border,
+                            p.text_secondary,
+                            Message::RemoveProcessRule {
+                                direct: true,
+                                name: rm,
+                            },
+                        ));
+                    }
+                    for item in p_items {
+                        let rm = item.clone();
+                        row = row.child(removable_chip(
+                            s,
+                            format!("代理 · {item}"),
+                            p.accent,
+                            p.accent,
+                            Message::RemoveProcessRule {
+                                direct: false,
+                                name: rm,
+                            },
+                        ));
+                    }
+                    Some(row)
+                });
+                let detected_list = dynamic(move || {
+                    let q = local_proc_query.get().trim().to_ascii_lowercase();
+                    let items: Vec<String> = local_procs
+                        .get()
+                        .into_iter()
+                        .filter(|name| q.is_empty() || name.to_ascii_lowercase().contains(&q))
+                        .take(80)
+                        .collect();
+                    if items.is_empty() {
+                        return s
+                            .text("未检测到匹配的本地进程", 11.5, p.text_muted, false)
+                            .into_element();
+                    }
+                    let mut col = view().gap(s.p(4.));
+                    for proc_name in items {
+                        col = col.child(
+                            s.row(6.)
+                                .px(s.p(6.))
+                                .py(s.p(4.))
+                                .rounded(s.p(5.))
+                                .border(s.p(1.))
+                                .border_color(p.border_subtle)
+                                .bg(p.window_bg)
+                                .items_center()
+                                .child(
+                                    s.text(proc_name.clone(), 12., p.text_primary, false)
+                                        .flex_1()
+                                        .number_of_lines(1),
+                                )
+                                .child(chip(
+                                    s,
+                                    "直连",
+                                    None,
+                                    Message::AddProcessRule {
+                                        direct: true,
+                                        name: Some(proc_name.clone()),
+                                    },
+                                    false,
+                                    true,
+                                ))
+                                .child(chip(
+                                    s,
+                                    "代理",
+                                    None,
+                                    Message::AddProcessRule {
+                                        direct: false,
+                                        name: Some(proc_name),
+                                    },
+                                    false,
+                                    true,
+                                )),
+                        );
+                    }
+                    col.into_element()
+                });
+                view()
+                    .gap(s.p(8.))
+                    .child(
+                        s.row(6.)
+                            .child(s.field(
+                                "输入进程名（如 qbittorrent.exe）…",
+                                proc_draft,
+                                Message::ProcessInputChanged,
+                                Some(Message::AddProcessRule {
+                                    direct: true,
+                                    name: None,
+                                }),
+                            ))
+                            .child(s.action(
+                                "直连",
+                                None,
+                                Message::AddProcessRule {
+                                    direct: true,
+                                    name: None,
+                                },
+                                27.,
+                                12.,
+                                true,
+                                true,
+                            ))
+                            .child(s.action(
+                                "代理",
+                                None,
+                                Message::AddProcessRule {
+                                    direct: false,
+                                    name: None,
+                                },
+                                27.,
+                                12.,
+                                false,
+                                true,
+                            )),
+                    )
+                    .child(configured_chips)
+                    .child(
+                        s.row(6.)
+                            .items_center()
+                            .child(s.text("本地运行进程", 12., p.text_primary, true).flex_1())
+                            .child(chip(
+                                s,
+                                "刷新",
+                                Some(I::ArrowsClockwiseDuotone),
+                                Message::RefreshLocalProcesses,
+                                false,
+                                true,
+                            )),
+                    )
+                    .child(s.field(
+                        "筛选本地进程名…",
+                        local_proc_query,
+                        Message::LocalProcessQueryChanged,
+                        None,
+                    ))
+                    .child(detected_list)
+            }
+        };
+
+        Some(
+            layer()
+                .bg(rgba(0., 0., 0., 0.45))
+                .items_center()
+                .justify_center()
+                .p(s.p(16.))
+                .child(
+                    s.card()
+                        .w(s.p(340.))
+                        .h(s.p(440.))
+                        .p(s.p(10.))
+                        .gap(s.p(8.))
+                        .child(header_row)
+                        .child(banner(s, false))
+                        .child(scroll().flex_1().child(content)),
+                )
+                .into_element(),
+        )
+    })
+    .into_element()
 }
 

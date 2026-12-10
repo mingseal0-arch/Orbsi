@@ -741,3 +741,62 @@ pub fn read_clipboard_text() -> Result<String, String> {
         result
     }
 }
+
+/// Enumerates unique `.exe` basenames of running local Windows processes, sorted alphabetically.
+pub fn list_running_processes() -> Vec<String> {
+    use std::collections::BTreeMap;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::ProcessStatus::EnumProcesses;
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    use windows::core::PWSTR;
+
+    let mut pids = vec![0u32; 2048];
+    let mut bytes_returned = 0u32;
+    let ok = unsafe {
+        EnumProcesses(
+            pids.as_mut_ptr(),
+            (pids.len() * std::mem::size_of::<u32>()) as u32,
+            &mut bytes_returned,
+        )
+    };
+    if ok.is_err() {
+        return Vec::new();
+    }
+    let count = (bytes_returned as usize) / std::mem::size_of::<u32>();
+    let mut unique: BTreeMap<String, String> = BTreeMap::new();
+    let mut buf = [0u16; 512];
+
+    for &pid in &pids[..count.min(pids.len())] {
+        if pid == 0 {
+            continue;
+        }
+        unsafe {
+            let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+                continue;
+            };
+            let mut len = buf.len() as u32;
+            let got = QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            );
+            let _ = CloseHandle(handle);
+            if got.is_ok() && len > 0 {
+                let path = String::from_utf16_lossy(&buf[..len as usize]);
+                if let Some(name) = path.rsplit(['\\', '/']).next() {
+                    let trimmed = name.trim();
+                    if !trimmed.is_empty() {
+                        unique
+                            .entry(trimmed.to_ascii_lowercase())
+                            .or_insert_with(|| trimmed.to_string());
+                    }
+                }
+            }
+        }
+    }
+    unique.into_values().collect()
+}

@@ -186,6 +186,7 @@ pub fn main_screen() -> AnyElement {
             .bg(s.pal.window_bg)
             .child(bg)
             .child(footer)
+            .child(panes::settings_modal(s))
             .child((!cfg!(target_os = "macos")).then(|| {
                 layer()
                     .border(s.p(1.))
@@ -206,8 +207,11 @@ pub fn main_screen() -> AnyElement {
                     bind(key, msg);
                 }
                 let ui = Ui::get();
+                let modal_open = ui.observe(|a| a.settings_modal.is_some());
                 on_key("escape", move |_| {
-                    if c.menu.get_untracked() {
+                    if modal_open.get_untracked() {
+                        ui.send(Message::CloseSettingsModal);
+                    } else if c.menu.get_untracked() {
                         c.close()
                     } else {
                         ui.send(Message::Navigate(ActivePane::Nodes))
