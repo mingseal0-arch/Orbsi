@@ -180,8 +180,19 @@ pub fn nodes(s: Style) -> AnyElement {
             a.nodes.iter().any(|n| n.delay_ms.is_some()),
             a.sort_by_delay,
             a.settings.compact_nodes,
+            a.profiles.len(),
+            a.profile_switcher_open,
         )
     });
+    let switcher_state = ui.observe(|a| {
+        (
+            a.profile_switcher_open,
+            a.profiles.clone(),
+            a.settings.active_profile_id.clone(),
+            a.rename_profile_id.clone(),
+        )
+    });
+    let rename_draft_nodes = ui.observe(|a| a.rename_profile_draft.clone());
     let modes = [ProxyMode::Rule, ProxyMode::Global, ProxyMode::Direct];
     let pill = signal(
         modes
@@ -252,7 +263,7 @@ pub fn nodes(s: Style) -> AnyElement {
                 ),
         );
     let sub = dynamic(move || {
-        let (name, n, progress, loading, delays, sort, compact) = subhead.get();
+        let (name, n, progress, loading, delays, sort, compact, profile_count, switcher_open) = subhead.get();
         let busy = progress.is_some();
         let title = match progress {
             Some((_, done)) => format!("测速中  {done}/{n}"),
@@ -265,11 +276,32 @@ pub fn nodes(s: Style) -> AnyElement {
             .flex_none()
             .border_b(s.p(1.))
             .border_b_color(p.border_subtle)
-            .child(
+            .child(if profile_count > 0 && !busy && !loading {
+                button()
+                    .flex_1()
+                    .h(s.p(24.))
+                    .px(s.p(6.))
+                    .rounded(s.p(5.))
+                    .flex_row()
+                    .items_center()
+                    .gap(s.p(4.))
+                    .bg(if switcher_open { p.accent_soft } else { p.window_bg })
+                    .hover(move |v| v.bg(p.surface_hover))
+                    .accessibility_label("切换订阅")
+                    .on_press(Ui::get().action(Message::ToggleProfileSwitcher))
+                    .child(s.image(I::FoldersDuotone, 13., p.accent))
+                    .child(
+                        s.text(title, 12., p.text_primary, true)
+                            .number_of_lines(1),
+                    )
+                    .child(s.image(I::CaretDownRegular, 11., p.text_muted))
+                    .into_element()
+            } else {
                 s.text(title, 12., p.text_secondary, true)
                     .flex_1()
-                    .number_of_lines(1),
-            )
+                    .number_of_lines(1)
+                    .into_element()
+            })
             .child(chip(
                 s,
                 if busy { "取消" } else { "测速" },
@@ -301,6 +333,77 @@ pub fn nodes(s: Style) -> AnyElement {
                 )
             }))
     });
+    let switcher_panel = dynamic(move || {
+        let (open, profs, active_id, rename_id) = switcher_state.get();
+        if !open || profs.is_empty() {
+            return None;
+        }
+        let mut col = s
+            .card()
+            .mx(s.p(12.))
+            .mt(s.p(6.))
+            .mb(s.p(2.))
+            .px(s.p(8.))
+            .py(s.p(6.))
+            .gap(s.p(4.));
+        for prof in profs {
+            let is_active = active_id.as_ref() == Some(&prof.id);
+            let is_renaming = rename_id.as_ref() == Some(&prof.id);
+            if is_renaming {
+                col = col.child(
+                    s.row(6.)
+                        .child(s.field(
+                            "输入新的订阅名称…",
+                            rename_draft_nodes,
+                            Message::RenameProfileInputChanged,
+                            Some(Message::CommitRenameProfile),
+                        ))
+                        .child(chip(s, "保存", None, Message::CommitRenameProfile, true, true))
+                        .child(chip(s, "取消", None, Message::CancelRenameProfile, false, true)),
+                );
+            } else {
+                col = col.child(
+                    s.row(6.)
+                        .items_center()
+                        .child(
+                            button()
+                                .flex_1()
+                                .px(s.p(6.))
+                                .py(s.p(4.))
+                                .rounded(s.p(5.))
+                                .flex_row()
+                                .items_center()
+                                .gap(s.p(6.))
+                                .bg(if is_active { p.row_selected_bg } else { p.surface_card })
+                                .hover(move |v| v.bg(p.surface_hover))
+                                .on_press(Ui::get().action(Message::ActivateProfile(prof.id.clone())))
+                                .child(s.text(
+                                    truncate_visual(&prof.name, 22),
+                                    12.,
+                                    if is_active { p.accent } else { p.text_primary },
+                                    is_active,
+                                ))
+                                .child(spacer())
+                                .child(s.text(
+                                    format!("{} 节点", prof.node_count),
+                                    11.,
+                                    p.text_muted,
+                                    false,
+                                )),
+                        )
+                        .child(chip(
+                            s,
+                            "改名",
+                            Some(I::SlidersHorizontalDuotone),
+                            Message::StartRenameProfile(prof.id.clone()),
+                            false,
+                            true,
+                        )),
+                );
+            }
+        }
+        Some(col)
+    });
     let count = ui.observe(|a| a.nodes.len());
     let has = computed(move || count.get() > 0);
     let loading = ui.observe(|a| a.loading_initial);
@@ -309,6 +412,7 @@ pub fn nodes(s: Style) -> AnyElement {
         .min_h(px(0.))
         .child(mode_row)
         .child(sub)
+        .child(switcher_panel)
         .child(banner(s, true))
         .child(when(
             move || !has.get() && !loading.get(),
@@ -885,8 +989,11 @@ pub fn subscriptions(s: Style) -> AnyElement {
                 !busy.get(),
             )
         }));
+    let rename_id_sub = ui.observe(|a| a.rename_profile_id.clone());
+    let rename_draft_sub = ui.observe(|a| a.rename_profile_draft.clone());
     let saved = dynamic(move || {
         let (items, active) = profiles.get();
+        let rename_target = rename_id_sub.get();
         if items.is_empty() {
             return view();
         }
@@ -933,6 +1040,14 @@ pub fn subscriptions(s: Style) -> AnyElement {
                 .child(refresh)
                 .child(chip(
                     s,
+                    "改名",
+                    Some(I::SlidersHorizontalDuotone),
+                    Message::StartRenameProfile(prof.id.clone()),
+                    false,
+                    true,
+                ))
+                .child(chip(
+                    s,
                     "编辑",
                     Some(I::FileCodeDuotone),
                     Message::OpenProfileFile(prof.id.clone()),
@@ -943,7 +1058,7 @@ pub fn subscriptions(s: Style) -> AnyElement {
                     s,
                     "删除",
                     Some(I::TrashDuotone),
-                    Message::DeleteProfile(prof.id),
+                    Message::DeleteProfile(prof.id.clone()),
                     false,
                     true,
                 ));
@@ -954,6 +1069,19 @@ pub fn subscriptions(s: Style) -> AnyElement {
                 .bg(if selected { p.row_selected_bg } else { p.surface_card })
                 .border_color(if selected { p.accent } else { p.border })
                 .child(actions);
+            if rename_target.as_ref() == Some(&prof.id) {
+                card = card.child(
+                    s.row(6.)
+                        .child(s.field(
+                            "输入新的订阅名称…",
+                            rename_draft_sub,
+                            Message::RenameProfileInputChanged,
+                            Some(Message::CommitRenameProfile),
+                        ))
+                        .child(chip(s, "保存", None, Message::CommitRenameProfile, true, true))
+                        .child(chip(s, "取消", None, Message::CancelRenameProfile, false, true)),
+                );
+            }
             if let Some(info) = &prof.subscription {
                 let quota = subscription_quota(info);
                 let expiry = subscription_expiry(info.expire, orbsi_core::config::now_epoch_secs());

@@ -284,17 +284,17 @@ rules:
   - RULE-SET,icloud,DIRECT
   - RULE-SET,apple_cn,DIRECT
 
-  # 9. 日常海外流量 -> PROXY
+  # 9. 国内域名与 CN IP 优先直连（no-resolve 避免对纯 IP 流量触发额外 DNS 解析阻塞）
+  - DOMAIN-SUFFIX,cn,DIRECT
+  - RULE-SET,cn_domain,DIRECT
+  - RULE-SET,cn_ip,DIRECT,no-resolve
+
+  # 10. 日常海外流量与兜底 -> PROXY
   - RULE-SET,google,PROXY
   - RULE-SET,telegram_domain,PROXY
   - RULE-SET,telegram_ip,PROXY,no-resolve
   - RULE-SET,gfw,PROXY
   - RULE-SET,geolocation_not_cn,PROXY
-
-  # 10. 国内直连与兜底
-  - DOMAIN-SUFFIX,cn,DIRECT
-  - RULE-SET,cn_domain,DIRECT
-  - RULE-SET,cn_ip,DIRECT
   - MATCH,PROXY
 "#;
 

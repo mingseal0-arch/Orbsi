@@ -203,6 +203,8 @@ pub enum ProfileSource {
 pub struct ProfileMeta {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub custom_name: bool,
     pub source: ProfileSource,
     pub node_count: usize,
     pub primary_group: String,

@@ -519,6 +519,7 @@ pub fn build_runtime_config(
                 &opts.direct_rules,
             );
         }
+        inject_ruleset_direct_dns_policy(&mut map, &opts.direct_dns);
     }
 
     // Pure TUN Virtual NIC block (Mihomo v1.19.34 Windows defaults with full LAN/broadcast bypass)
@@ -774,7 +775,11 @@ fn harden_imported_dns(
 
 fn resolve_direct_dns_values(direct_dns: &[String]) -> Vec<Value> {
     if direct_dns.is_empty() {
-        return vec![Value::String("system".into())];
+        return vec![
+            Value::String("system".into()),
+            Value::String("223.5.5.5#DIRECT".into()),
+            Value::String("119.29.29.29#DIRECT".into()),
+        ];
     }
     direct_dns
         .iter()
@@ -804,6 +809,7 @@ fn apply_direct_rule_dns_policy(
         for entry in direct_rules {
             let trimmed = entry.trim();
             if trimmed.is_empty()
+                || trimmed.to_ascii_uppercase().starts_with("PROCESS-NAME,")
                 || trimmed.contains('/')
                 || trimmed.parse::<std::net::IpAddr>().is_ok()
             {
@@ -934,6 +940,40 @@ fn build_stable_redir_dns(
         Value::Sequence(nameservers),
     );
     Value::Mapping(dns)
+}
+
+/// Ensures `dns.nameserver-policy` maps bundled CN/private rule-sets to `direct_dns` when
+/// those providers are present in `rule-providers`, so domestic domains resolve locally in <15ms
+/// without round-tripping through overseas proxy DNS.
+fn inject_ruleset_direct_dns_policy(map: &mut Mapping, direct_dns: &[String]) {
+    let active_providers: HashSet<String> = map
+        .get(Value::String("rule-providers".into()))
+        .and_then(|v| v.as_mapping())
+        .map(|m| {
+            m.keys()
+                .filter_map(|k| k.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    if active_providers.is_empty() {
+        return;
+    }
+    let domestic_dns = resolve_direct_dns_values(direct_dns);
+    let Some(Value::Mapping(dns_map)) = map.get_mut(Value::String("dns".into())) else {
+        return;
+    };
+    let policy_val = dns_map
+        .entry(Value::String("nameserver-policy".into()))
+        .or_insert_with(|| Value::Mapping(Mapping::new()));
+    if let Some(policy_map) = policy_val.as_mapping_mut() {
+        for name in ["private_domain", "cn_domain", "apple_cn", "icloud"] {
+            if active_providers.contains(name) {
+                policy_map
+                    .entry(Value::String(format!("rule-set:{name}")))
+                    .or_insert_with(|| Value::Sequence(domestic_dns.clone()));
+            }
+        }
+    }
 }
 
 fn ensure_sniffer(map: &mut Mapping) {

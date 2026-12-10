@@ -164,6 +164,11 @@ pub enum Message {
     #[cfg(target_os = "android")]
     PickedGlobalRules(PickedYaml),
     ActivateProfile(String),
+    ToggleProfileSwitcher,
+    StartRenameProfile(String),
+    RenameProfileInputChanged(String),
+    CommitRenameProfile,
+    CancelRenameProfile,
     OpenProfileFile(String),
     RefreshUrlProfile(String, String),
     UrlRefreshDone {
@@ -363,6 +368,9 @@ pub struct OrbsiApp {
     pub(super) dns_logs: Vec<String>,
     pub(super) process_rule_draft: String,
     pub(super) kill_switch_engaged: bool,
+    pub(super) profile_switcher_open: bool,
+    pub(super) rename_profile_id: Option<String>,
+    pub(super) rename_profile_draft: String,
     connections_in_flight: bool,
     pub(super) sort_by_delay: bool,
     pub(super) speed_down_bps: u64,
@@ -465,6 +473,9 @@ impl OrbsiApp {
             dns_logs: Vec::new(),
             process_rule_draft: String::new(),
             kill_switch_engaged: false,
+            profile_switcher_open: false,
+            rename_profile_id: None,
+            rename_profile_draft: String::new(),
             connections_in_flight: false,
             sort_by_delay: false,
             speed_down_bps: 0,
@@ -1214,7 +1225,47 @@ impl OrbsiApp {
                     }, ImportInput::File(path));
                 } else { self.importing_busy = false; }
             }
-            Message::ActivateProfile(id) => self.activate_profile(id),
+            Message::ActivateProfile(id) => {
+                self.profile_switcher_open = false;
+                self.activate_profile(id);
+            }
+            Message::ToggleProfileSwitcher => {
+                self.profile_switcher_open = !self.profile_switcher_open;
+            }
+            Message::StartRenameProfile(id) => {
+                if let Some(prof) = self.profiles.iter().find(|p| p.id == id) {
+                    self.rename_profile_draft = prof.name.clone();
+                    self.rename_profile_id = Some(id);
+                }
+            }
+            Message::RenameProfileInputChanged(v) => {
+                self.rename_profile_draft = v;
+            }
+            Message::CancelRenameProfile => {
+                self.rename_profile_id = None;
+                self.rename_profile_draft.clear();
+            }
+            Message::CommitRenameProfile => {
+                let Some(target_id) = self.rename_profile_id.clone() else {
+                    return;
+                };
+                let new_name = self.rename_profile_draft.trim().to_string();
+                if new_name.is_empty() {
+                    self.banner_msg = Some((true, "订阅名称不能为空".to_string()));
+                    return;
+                }
+                if let Some(prof) = self.profiles.iter_mut().find(|p| p.id == target_id) {
+                    prof.name = new_name.clone();
+                    prof.custom_name = true;
+                }
+                if let Err(e) = self.paths.save_profiles_index(&self.profiles) {
+                    self.banner_msg = Some((true, format!("保存订阅名称失败: {e}")));
+                    return;
+                }
+                self.rename_profile_id = None;
+                self.rename_profile_draft.clear();
+                self.banner_msg = Some((false, format!("订阅已重命名为「{new_name}」")));
+            }
             Message::Activated(epoch, id, result) => {
                 if epoch != self.profile_epoch.load(Ordering::Relaxed) || self.pending_profile.as_ref() != Some(&id) { return; }
                 self.pending_profile = None;
@@ -1294,7 +1345,11 @@ impl OrbsiApp {
                         if let Some(existing) =
                             self.profiles.iter().find(|p| p.id == profile_id).cloned()
                         {
-                            let name = fetched.suggested_name.clone().unwrap_or(existing.name);
+                            let name = if existing.custom_name {
+                                existing.name
+                            } else {
+                                fetched.suggested_name.clone().unwrap_or(existing.name)
+                            };
                             return self.prepare_import(
                                 Some(existing.id),
                                 Some(name),
@@ -2214,10 +2269,17 @@ impl OrbsiApp {
             if active { self.providers_due = import.profile.next_refresh; }
             if task.kind == RefreshKind::Subscription { self.subscription_retry.remove(&task.id); }
             // The quota can change independently of the actual node list.
-            if let Some(slot) = self.profiles.iter_mut().find(|p| p.id == task.id) && *slot != import.meta {
-                *slot = import.meta;
-                if self.paths.save_profiles_index(&self.profiles).is_err() {
-                    self.banner_msg = Some((true, "订阅信息保存失败".into()));
+            if let Some(slot) = self.profiles.iter_mut().find(|p| p.id == task.id) {
+                let mut next_meta = import.meta;
+                if slot.custom_name {
+                    next_meta.name = slot.name.clone();
+                    next_meta.custom_name = true;
+                }
+                if *slot != next_meta {
+                    *slot = next_meta;
+                    if self.paths.save_profiles_index(&self.profiles).is_err() {
+                        self.banner_msg = Some((true, "订阅信息保存失败".into()));
+                    }
                 }
             }
         }
@@ -2278,13 +2340,18 @@ impl OrbsiApp {
         if import.refresh && !self.profiles.iter().any(|p| p.id == id) { return; }
         if let Err(e) = import.staged.publish() { return self.import_error(e); }
         self.subscription_retry.remove(&id);
-        let title = import.meta.name.clone();
-        let count = import.meta.node_count;
+        let mut next_meta = import.meta;
         if let Some(slot) = self.profiles.iter_mut().find(|p| p.id == id) {
-            *slot = import.meta;
+            if slot.custom_name {
+                next_meta.name = slot.name.clone();
+                next_meta.custom_name = true;
+            }
+            *slot = next_meta.clone();
         } else {
-            self.profiles.insert(0, import.meta);
+            self.profiles.insert(0, next_meta.clone());
         }
+        let title = next_meta.name.clone();
+        let count = next_meta.node_count;
         if let Err(e) = self.paths.save_profiles_index(&self.profiles) { return self.import_error(e); }
         let current = self.profile_epoch.load(Ordering::Relaxed) == epoch;
         let activating_same = self.pending_profile.as_ref() == Some(&id);

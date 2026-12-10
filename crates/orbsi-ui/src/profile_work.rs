@@ -136,6 +136,7 @@ pub fn prepare(
     let meta = ProfileMeta {
         id: id.unwrap_or_else(new_profile_id),
         name,
+        custom_name: false,
         source,
         node_count: parsed.nodes.len(),
         primary_group: parsed.primary_group,
@@ -268,6 +269,7 @@ mod tests {
         let make = |id: &str, hours| ProfileMeta {
             id: id.into(),
             name: id.into(),
+            custom_name: false,
             node_count: 1,
             primary_group: "G".into(),
             source: ProfileSource::Url {
