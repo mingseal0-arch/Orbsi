@@ -747,6 +747,14 @@ pub fn connections(s: Style) -> AnyElement {
     }))
     .child(chip(
         s,
+        "历史与统计",
+        Some(I::FoldersDuotone),
+        Message::OpenSettingsModal(SettingsModal::ConnHistory),
+        false,
+        true,
+    ))
+    .child(chip(
+        s,
         "刷新",
         Some(I::ArrowsClockwiseDuotone),
         Message::RefreshConnections,
@@ -1820,6 +1828,8 @@ pub fn settings_modal(s: Style) -> AnyElement {
     let proc_proxy_rules = ui.observe(|a| a.settings.process_proxy_rules.clone());
     let local_procs = ui.observe(|a| a.local_processes.clone());
     let local_proc_query = ui.observe(|a| a.local_process_query.clone());
+    let conn_history = ui.observe(|a| a.connection_history.clone());
+    let conn_history_query = ui.observe(|a| a.conn_history_query.clone());
 
     dynamic(move || {
         let Some(kind) = modal.get() else {
@@ -1829,6 +1839,7 @@ pub fn settings_modal(s: Style) -> AnyElement {
             SettingsModal::Rules => (I::GlobeSimpleDuotone, "管理直连地址 / 域名"),
             SettingsModal::Dns => (I::ShieldCheckDuotone, "管理直连 / 代理 DNS"),
             SettingsModal::Process => (I::FoldersDuotone, "管理进程级分流规则"),
+            SettingsModal::ConnHistory => (I::FoldersDuotone, "连接历史与统计"),
         };
         let header_row = s
             .row(8.)
@@ -2125,6 +2136,169 @@ pub fn settings_modal(s: Style) -> AnyElement {
                         None,
                     ))
                     .child(detected_list)
+            }
+            SettingsModal::ConnHistory => {
+                let stats_card = dynamic(move || {
+                    let all = conn_history.get();
+                    let total = all.len();
+                    let mut direct_cnt = 0usize;
+                    let mut proxy_cnt = 0usize;
+                    let mut reject_cnt = 0usize;
+                    let mut active_cnt = 0usize;
+                    let mut total_down = 0u64;
+                    let mut total_up = 0u64;
+                    for item in &all {
+                        let up_chain = item.chain.to_ascii_uppercase();
+                        if up_chain.contains("DIRECT") {
+                            direct_cnt += 1;
+                        } else if up_chain.contains("REJECT") {
+                            reject_cnt += 1;
+                        } else {
+                            proxy_cnt += 1;
+                        }
+                        if item.active {
+                            active_cnt += 1;
+                        }
+                        total_down = total_down.saturating_add(item.download);
+                        total_up = total_up.saturating_add(item.upload);
+                    }
+                    s.card()
+                        .px(s.p(8.))
+                        .py(s.p(6.))
+                        .gap(s.p(4.))
+                        .child(
+                            s.row(8.)
+                                .justify_between()
+                                .child(s.text(format!("总记录: {total}"), 11.5, p.text_primary, true))
+                                .child(s.text(format!("进行中: {active_cnt}"), 11.5, p.accent, false))
+                                .child(s.text(format!("直连: {direct_cnt}"), 11.5, p.success, false))
+                                .child(s.text(format!("代理: {proxy_cnt}"), 11.5, p.accent, false))
+                                .child(s.text(format!("拦截: {reject_cnt}"), 11.5, p.danger, false)),
+                        )
+                        .child(
+                            s.row(8.)
+                                .justify_between()
+                                .child(s.text(
+                                    format!("累计下行: {}", format_bytes(total_down)),
+                                    11.5,
+                                    p.text_secondary,
+                                    false,
+                                ))
+                                .child(s.text(
+                                    format!("累计上行: {}", format_bytes(total_up)),
+                                    11.5,
+                                    p.text_secondary,
+                                    false,
+                                )),
+                        )
+                });
+                let history_list = dynamic(move || {
+                    let q = conn_history_query.get().trim().to_ascii_lowercase();
+                    let items: Vec<_> = conn_history
+                        .get()
+                        .into_iter()
+                        .filter(|c| {
+                            q.is_empty()
+                                || c.target.to_ascii_lowercase().contains(&q)
+                                || c.process.to_ascii_lowercase().contains(&q)
+                                || c.rule.to_ascii_lowercase().contains(&q)
+                                || c.chain.to_ascii_lowercase().contains(&q)
+                        })
+                        .take(150)
+                        .collect();
+                    if items.is_empty() {
+                        return s
+                            .text("暂无连接历史记录", 12., p.text_muted, false)
+                            .into_element();
+                    }
+                    let mut col = view().gap(s.p(4.));
+                    for c in items {
+                        let up_chain = c.chain.to_ascii_uppercase();
+                        let (r_lbl, r_fg, r_bg) = if up_chain.contains("DIRECT") {
+                            ("直连", p.success, p.pill_bg)
+                        } else if up_chain.contains("REJECT") {
+                            ("拦截", p.danger, p.pill_bg)
+                        } else {
+                            ("代理", p.accent, p.accent_soft)
+                        };
+                        let status_txt = if c.active { "进行中" } else { "已结束" };
+                        let mut meta = Vec::new();
+                        if !c.process.is_empty() {
+                            meta.push(format!("[{}]", c.process));
+                        }
+                        if !c.rule.is_empty() {
+                            meta.push(c.rule.clone());
+                        }
+                        if !c.chain.is_empty() {
+                            meta.push(c.chain.clone());
+                        }
+                        col = col.child(
+                            s.card()
+                                .px(s.p(7.))
+                                .py(s.p(5.))
+                                .gap(s.p(3.))
+                                .child(
+                                    s.row(5.)
+                                        .items_center()
+                                        .child(
+                                            view()
+                                                .px(s.p(5.))
+                                                .py(s.p(1.))
+                                                .rounded(s.p(4.))
+                                                .bg(r_bg)
+                                                .child(s.text(r_lbl, 10.5, r_fg, true)),
+                                        )
+                                        .child(
+                                            s.text(c.target, 12., p.text_primary, true)
+                                                .flex_1()
+                                                .number_of_lines(1),
+                                        )
+                                        .child(s.text(
+                                            status_txt,
+                                            10.5,
+                                            if c.active { p.accent } else { p.text_muted },
+                                            false,
+                                        )),
+                                )
+                                .child(
+                                    s.row(6.)
+                                        .child(
+                                            s.text(meta.join(" · "), 10.5, p.text_muted, false)
+                                                .flex_1()
+                                                .number_of_lines(1),
+                                        )
+                                        .child(s.text(
+                                            format!("↓ {} ↑ {}", format_bytes(c.download), format_bytes(c.upload)),
+                                            10.5,
+                                            p.text_secondary,
+                                            false,
+                                        )),
+                                ),
+                        );
+                    }
+                    col.into_element()
+                });
+                view()
+                    .gap(s.p(8.))
+                    .child(stats_card)
+                    .child(
+                        s.row(6.)
+                            .child(s.field(
+                                "筛选历史连接（域名 / 进程 / 规则）…",
+                                conn_history_query,
+                                Message::ConnHistoryQueryChanged,
+                                None,
+                            ))
+                            .child(chip(
+                                s,
+                                "清空",
+                                Some(I::TrashDuotone),
+                                Message::ClearConnHistory,
+                                false,
+                                true,
+                            )),
+                    )
+                    .child(history_list)
             }
         };
 

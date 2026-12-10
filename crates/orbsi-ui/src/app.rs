@@ -36,6 +36,21 @@ pub enum SettingsModal {
     Rules,
     Dns,
     Process,
+    ConnHistory,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectionHistoryItem {
+    pub id: String,
+    pub target: String,
+    pub process: String,
+    pub network: String,
+    pub port: String,
+    pub rule: String,
+    pub chain: String,
+    pub download: u64,
+    pub upload: u64,
+    pub active: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,6 +218,8 @@ pub enum Message {
     RemoveProxyRule(String),
     ConnSearchChanged(String),
     ClearConnSearch,
+    ConnHistoryQueryChanged(String),
+    ClearConnHistory,
     CycleConnSort,
     DnsQueryInputChanged(String),
     RunDnsQuery,
@@ -376,6 +393,8 @@ pub struct OrbsiApp {
     pub(super) node_query: String,
     pub(super) connections: Vec<orbsi_core::mihomo::ActiveConnection>,
     pub(super) conn_query: String,
+    pub(super) connection_history: Vec<ConnectionHistoryItem>,
+    pub(super) conn_history_query: String,
     pub(super) conn_sort: ConnSort,
     pub(super) dns_query_draft: String,
     pub(super) dns_query_result: Option<String>,
@@ -475,6 +494,8 @@ impl OrbsiApp {
             node_query: String::new(),
             connections: Vec::new(),
             conn_query: String::new(),
+            connection_history: Vec::new(),
+            conn_history_query: String::new(),
             conn_sort: ConnSort::Traffic,
             dns_query_draft: String::new(),
             dns_query_result: None,
@@ -1548,6 +1569,12 @@ impl OrbsiApp {
             Message::ClearConnSearch => {
                 self.conn_query.clear();
             }
+            Message::ConnHistoryQueryChanged(q) => {
+                self.conn_history_query = q;
+            }
+            Message::ClearConnHistory => {
+                self.connection_history.clear();
+            }
             Message::CycleConnSort => {
                 self.conn_sort = self.conn_sort.next();
             }
@@ -1684,9 +1711,43 @@ impl OrbsiApp {
                 self.connections_in_flight = false;
                 if generation != self.connect_gen || !self.is_connected() {
                     self.connections.clear();
+                    for item in &mut self.connection_history {
+                        item.active = false;
+                    }
                     return;
                 }
                 if let Ok(items) = result {
+                    for h in &mut self.connection_history {
+                        h.active = false;
+                    }
+                    for c in &items {
+                        if let Some(existing) = self.connection_history.iter_mut().find(|h| h.id == c.id) {
+                            existing.download = c.download;
+                            existing.upload = c.upload;
+                            existing.chain = c.chain.clone();
+                            existing.rule = c.rule.clone();
+                            existing.active = true;
+                        } else {
+                            self.connection_history.insert(
+                                0,
+                                ConnectionHistoryItem {
+                                    id: c.id.clone(),
+                                    target: c.target.clone(),
+                                    process: c.process.clone(),
+                                    network: c.network.clone(),
+                                    port: c.destination_port.clone(),
+                                    rule: c.rule.clone(),
+                                    chain: c.chain.clone(),
+                                    download: c.download,
+                                    upload: c.upload,
+                                    active: true,
+                                },
+                            );
+                        }
+                    }
+                    if self.connection_history.len() > 500 {
+                        self.connection_history.truncate(500);
+                    }
                     self.connections = items;
                 }
             }
@@ -2042,7 +2103,7 @@ impl OrbsiApp {
                 if !self.is_connected() || self.traffic_pending {
                     return;
                 }
-                if self.pane == ActivePane::Connections && self.visible {
+                if self.is_connected() {
                     self.refresh_connections();
                 }
                 self.traffic_pending = true;
