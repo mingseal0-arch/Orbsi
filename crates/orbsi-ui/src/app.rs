@@ -390,17 +390,6 @@ pub struct OrbsiApp {
 impl OrbsiApp {
     pub fn boot(tx: UnboundedSender<Message>) -> Result<Self, String> {
         let paths = AppPaths::default_app()?;
-        #[cfg(t_embedded_core)]
-        {
-            if let Err(e) = orbsi_core::core_binary::ensure_embedded_binaries(
-                &paths,
-                include_bytes!(env!("T_EMBED_MIHOMO_PATH")),
-                include_bytes!(env!("T_EMBED_MANIFEST_PATH")),
-                include_bytes!(env!("T_EMBED_HELPER_PATH")),
-            ) {
-                eprintln!("释放内置内核失败: {e}");
-            }
-        }
         let core_ver_display = current_core_version(&paths);
         #[cfg(target_os = "android")]
         let engine = ProxyEngine::for_android_service(paths.clone());

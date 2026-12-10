@@ -4,12 +4,12 @@
   <img src="assets/orbsi.svg" width="112" alt="T Logo" />
 </p>
 
-> **T** — 轻量级 Windows 单文件纯 TUN 网络代理客户端。  
-> 基于 **Rust + Native Shell 0.8.1** 与 **Mihomo** 构建，参考 [LingCore/Orbsi](https://github.com/LingCore/Orbsi) 项目并在其基础上进行定制与功能重构，内嵌内核与权限服务，下载即用。
+> **T** — 轻量级 Windows 纯 TUN 网络代理客户端。  
+> 基于 **Rust + Native Shell 0.8.1** 与 **Mihomo** 构建，参考 [LingCore/Orbsi](https://github.com/LingCore/Orbsi) 项目并在其基础上进行定制与功能重构，解压即用。
 
 ## 核心特性
 
-- **单文件开箱即用**：构建时自动拉取最新稳定版 `Mihomo` 内核并连同 `T-helper.exe` 内嵌进单个 `T.exe`，无需手动放置 `core/` 或 `data/` 目录；首次运行自动初始化配置（同目录新建空 `data` 文件夹即可切换为便携模式）。
+- **便携压缩包开箱即用**：提供 `T-Windows-x64.zip` 便携包（内含 `T.exe`、`T-helper.exe` 与构建时自动拉取的最新稳定版 `core/mihomo.exe`），无运行时释放可执行文件行为；同目录新建空 `data` 文件夹即可切换为便携配置模式。
 - **内核版本识别与一键更新**：在「偏好设置」内支持自动识别当前 Mihomo 内核版本，一键检查并在线拉取最新 Release 覆盖升级。
 - **纯 TUN 虚拟网卡与安全防护**：Windows 采用独立 `TTunHelper` LocalSystem 权限服务，首次开启仅触发一次 UAC，后续零弹窗；内置防 WebRTC / DNS / IPv6 泄露、断流保护（Kill Switch）与退出自动清理系统代理。
 - **简洁平铺操作台**：底部采用平铺式单层导航栏（`节点` / `连接` / `订阅`），支持标准 / 紧凑节点列表切换、一键测速、延迟色阶标示、按延迟排序与快速筛选。
@@ -19,15 +19,15 @@
 
 ## 下载使用
 
-前往 [Releases](https://github.com/mingseal0-arch/Orbsi/releases) 页面直接下载最新的 **`T.exe`** 运行即可。
+前往 [Releases](https://github.com/mingseal0-arch/Orbsi/releases) 页面下载最新的 **`T-Windows-x64.zip`**，解压后直接运行 `T.exe` 即可。
 
 ## GitHub Actions 自动构建与 Release
 
 工作流 [build-windows.yml](.github/workflows/build-windows.yml) 会在每次推送到仓库时自动执行：
 1. 生成最新 `T` 图标资源；
 2. 运行核心单元测试；
-3. 编译 `T-helper.exe` 并自动拉取最新稳定版 `Mihomo` 内核；
-4. 内嵌打包为单文件 `T.exe`，上传至 Actions 产物 `T-Windows-x64` 并自动更新 **GitHub Release**。
+3. 编译 `T.exe` 与 `T-helper.exe` 并自动拉取最新稳定版 `Mihomo` 内核；
+4. 打包为便携压缩包 `T-Windows-x64.zip`，上传至 Actions 产物并自动更新 **GitHub Release**。
 
 ## 开源协议与致谢
 

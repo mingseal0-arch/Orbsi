@@ -136,34 +136,6 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::rename(&tmp, dest).map_err(|e| format!("替换文件 {} 失败: {e}", dest.display()))
 }
 
-/// Extracts embedded `mihomo.exe` (when absent) and `T-helper.exe` (when absent or outdated)
-/// into `paths.core_dir` so `T.exe` can run as a single standalone executable.
-pub fn ensure_embedded_binaries(
-    paths: &AppPaths,
-    mihomo_bytes: &[u8],
-    manifest_bytes: &[u8],
-    helper_bytes: &[u8],
-) -> Result<(), String> {
-    std::fs::create_dir_all(&paths.core_dir)
-        .map_err(|e| format!("创建内核目录失败: {e}"))?;
-    let mihomo_dst = paths.core_dir.join("mihomo.exe");
-    let manifest_dst = paths.core_dir.join("core-manifest.json");
-    if !mihomo_dst.is_file() {
-        write_atomic(&mihomo_dst, mihomo_bytes)?;
-        write_atomic(&manifest_dst, manifest_bytes)?;
-    } else if !manifest_dst.is_file() {
-        write_atomic(&manifest_dst, manifest_bytes)?;
-    }
-    let helper_dst = paths.core_dir.join("T-helper.exe");
-    let expected_helper_sha = sha256_bytes(helper_bytes);
-    let helper_matches = helper_dst.is_file()
-        && sha256_file(&helper_dst).is_ok_and(|s| s.eq_ignore_ascii_case(&expected_helper_sha));
-    if !helper_matches {
-        write_atomic(&helper_dst, helper_bytes)?;
-    }
-    Ok(())
-}
-
 pub fn current_core_version(paths: &AppPaths) -> String {
     let manifest_path = paths.core_dir.join("core-manifest.json");
     if let Ok(raw) = std::fs::read_to_string(&manifest_path) {

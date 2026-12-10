@@ -30,8 +30,8 @@ jobs:
       - name: Run orbsi-core unit tests
         run: cargo test -p orbsi-core --lib --locked
 
-      - name: Build T-helper.exe
-        run: cargo build --release --locked -p orbsi-helper
+      - name: Build release binaries
+        run: cargo build --release --locked --workspace
 
       - name: Fetch latest Mihomo core
         shell: pwsh
@@ -59,16 +59,25 @@ jobs:
           Set-Content -LiteralPath "core/core-manifest.json" -Value $manifest -Encoding UTF8
           Write-Host "Fetched Mihomo $($rel.tag_name) ($size bytes, sha256=$hash)"
 
-      - name: Build standalone T.exe
-        env:
-          T_EMBED_BINARIES: "1"
-        run: cargo build --release --locked -p orbsi-ui
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pkgDir = Join-Path $env:RUNNER_TEMP "T-Windows-x64"
+          if (Test-Path $pkgDir) { Remove-Item -Recurse -Force $pkgDir }
+          New-Item -ItemType Directory -Path (Join-Path $pkgDir "core") -Force | Out-Null
+          Copy-Item -LiteralPath "target/release/T.exe" -Destination $pkgDir -Force
+          Copy-Item -LiteralPath "target/release/T-helper.exe" -Destination $pkgDir -Force
+          Copy-Item -LiteralPath "core/mihomo.exe" -Destination (Join-Path $pkgDir "core/mihomo.exe") -Force
+          Copy-Item -LiteralPath "core/core-manifest.json" -Destination (Join-Path $pkgDir "core/core-manifest.json") -Force
+          if (Test-Path "T-Windows-x64.zip") { Remove-Item -Force "T-Windows-x64.zip" }
+          Compress-Archive -Path "$pkgDir\*" -DestinationPath "T-Windows-x64.zip" -Force
 
-      - name: Upload Windows standalone binary
+      - name: Upload portable zip artifact
         uses: actions/upload-artifact@v4
         with:
           name: T-Windows-x64
-          path: target/release/T.exe
+          path: T-Windows-x64.zip
 
       - name: Publish GitHub Release
         shell: pwsh
@@ -77,7 +86,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $tag = "v0.2.2"
-          $notes = "T Windows x64 单文件版（自动内置最新稳定版 Mihomo 内核与 T-helper 服务）"
+          $notes = "T Windows x64 便携压缩包（内含 T.exe、T-helper.exe 与最新稳定版 Mihomo 内核）"
           $exists = $true
           try {
             gh release view $tag *> $null
@@ -86,7 +95,7 @@ jobs:
             $exists = $false
           }
           if (-not $exists) {
-            gh release create $tag target/release/T.exe --title "T $tag" --notes $notes
+            gh release create $tag T-Windows-x64.zip --title "T $tag" --notes $notes
           } else {
-            gh release upload $tag target/release/T.exe --clobber
+            gh release upload $tag T-Windows-x64.zip --clobber
           }
