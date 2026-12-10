@@ -268,7 +268,7 @@ pub fn nodes(s: Style) -> AnyElement {
         let title = match progress {
             Some((_, done)) => format!("测速中  {done}/{n}"),
             None if loading => "正在加载订阅…".into(),
-            None => format!("{name} ({n})"),
+            None => name,
         };
         s.row(6.)
             .h(s.p(32.))
@@ -382,13 +382,6 @@ pub fn nodes(s: Style) -> AnyElement {
                                     12.,
                                     if is_active { p.accent } else { p.text_primary },
                                     is_active,
-                                ))
-                                .child(spacer())
-                                .child(s.text(
-                                    format!("{} 节点", prof.node_count),
-                                    11.,
-                                    p.text_muted,
-                                    false,
                                 )),
                         )
                         .child(chip(
@@ -467,16 +460,21 @@ fn node_list(s: Style, count: Memo<usize>, compact_now: bool) -> View {
     let row_height = s.p(row_px);
     let query = ui.observe(|a| a.node_query.clone());
     let nodes = ui.observe(|a| a.nodes.clone());
+    let aliases = ui.observe(|a| a.settings.node_aliases.clone());
+    let rename_node_target = ui.observe(|a| a.rename_node_target.clone());
+    let rename_node_draft = ui.observe(|a| a.rename_node_draft.clone());
     let sort = ui.observe(|a| a.sort_by_delay);
     // Keep only indices for the filtered order; the model and the visible rows share one snapshot.
     let rows = computed(move || {
         let q = query.with(|text| text.trim().to_lowercase());
         let all = nodes.get();
+        let alias_map = aliases.get();
         let mut order: Vec<_> = (0..all.len())
             .filter(|&i| {
                 let n = &all[i];
+                let disp = alias_map.get(&n.name).map(String::as_str).unwrap_or("");
                 q.is_empty()
-                    || [&n.name, &n.region_code, &n.protocol]
+                    || [n.name.as_str(), disp, n.region_code.as_str(), n.protocol]
                         .iter()
                         .any(|v| v.to_lowercase().contains(&q))
             })
@@ -525,7 +523,14 @@ fn node_list(s: Style, count: Memo<usize>, compact_now: bool) -> View {
             dynamic(move || {
                 row.get().map(|n| {
                     let active = active.get();
-                    let name = n.name;
+                    let raw_name = n.name;
+                    let disp_name = aliases.with(|m| {
+                        m.get(&raw_name)
+                            .map(String::as_str)
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or(&raw_name)
+                            .to_string()
+                    });
                     let geo = if n.region_code == "GLOBAL" {
                         "GL"
                     } else {
@@ -554,7 +559,7 @@ fn node_list(s: Style, count: Memo<usize>, compact_now: bool) -> View {
                         .child(geo.mr(s.p(2.)))
                         .child(
                             s.text(
-                                truncate_visual(&name, 30),
+                                truncate_visual(&disp_name, 28),
                                 12.5,
                                 if active {
                                     p.text_primary
@@ -579,13 +584,25 @@ fn node_list(s: Style, count: Memo<usize>, compact_now: bool) -> View {
                             12.,
                             delay_color(n.delay_ms, p),
                             n.delay_ms.is_some(),
-                        )));
+                        )))
+                        .child(
+                            button()
+                                .w(s.p(22.))
+                                .h(s.p(22.))
+                                .rounded(s.p(4.))
+                                .items_center()
+                                .justify_center()
+                                .hover(move |v| v.bg(p.surface_hover))
+                                .accessibility_label("修改节点名称")
+                                .on_press(Ui::get().action(Message::StartRenameNode(raw_name.clone())))
+                                .child(s.image(I::SlidersHorizontalDuotone, 12., p.text_muted)),
+                        );
                     button()
                         .selected(active)
-                        .accessibility_label(name.clone())
-                        .when(truncate_visual(&name, 30) != name, |v| {
+                        .accessibility_label(disp_name.clone())
+                        .when(truncate_visual(&disp_name, 28) != disp_name, |v| {
                             v.tooltip(
-                                s.text(name.clone(), 12., p.text_primary, false)
+                                s.text(disp_name.clone(), 12., p.text_primary, false)
                                     .bg(p.surface_card),
                             )
                         })
@@ -600,7 +617,7 @@ fn node_list(s: Style, count: Memo<usize>, compact_now: bool) -> View {
                             p.window_bg
                         })
                         .hover(move |v| v.bg(p.surface_hover))
-                        .on_press(Ui::get().action(Message::SelectNode(name)))
+                        .on_press(Ui::get().action(Message::SelectNode(raw_name)))
                         .child(view().h_full().w(s.p(3.)).bg(if active {
                             p.accent
                         } else {
@@ -643,6 +660,21 @@ fn node_list(s: Style, count: Memo<usize>, compact_now: bool) -> View {
         .estimated_item_size(row_height)
         .empty(s.text("无匹配节点", 12., p.text_muted, false).p(s.p(12.)))
         .flex_1();
+    let rename_node_panel = dynamic(move || {
+        rename_node_target.get().map(|_| {
+            s.row(6.)
+                .px(s.p(12.))
+                .py(s.p(4.))
+                .child(s.field(
+                    "输入新的节点名称（留空恢复原名）…",
+                    rename_node_draft,
+                    Message::RenameNodeInputChanged,
+                    Some(Message::CommitRenameNode),
+                ))
+                .child(chip(s, "保存", None, Message::CommitRenameNode, true, true))
+                .child(chip(s, "取消", None, Message::CancelRenameNode, false, true))
+        })
+    });
     view()
         .min_h(px(0.))
         .flex_1()
@@ -671,6 +703,7 @@ fn node_list(s: Style, count: Memo<usize>, compact_now: bool) -> View {
                     ))
             },
         ))
+        .child(rename_node_panel)
         .child(list)
 }
 pub fn connections(s: Style) -> AnyElement {
@@ -735,9 +768,8 @@ pub fn connections(s: Style) -> AnyElement {
         .gap(s.p(5.))
         .child(
             s.row(6.)
-                .justify_between()
-                .child(s.text("DNS 解析排查与内核日志", 12., p.text_primary, true))
-                .child(s.text("实时查询 Mihomo DNS 解析结果", 11., p.text_muted, false)),
+                .items_center()
+                .child(s.text("DNS 解析排查与内核日志", 12., p.text_primary, true)),
         )
         .child(
             s.row(6.)
@@ -1029,12 +1061,7 @@ pub fn subscriptions(s: Style) -> AnyElement {
                 .accessibility_label(prof.name)
                 .on_press(Ui::get().action(Message::ActivateProfile(prof.id.clone())))
                 .child(s.text(name, 14., p.text_primary, true).number_of_lines(1))
-                .child(s.text(
-                    format!("{kind} · {} 个节点", prof.node_count),
-                    12.,
-                    p.text_muted,
-                    false,
-                ));
+                .child(s.text(kind, 12., p.text_muted, false));
             let actions = s.row(6.)
                 .child(activate)
                 .child(refresh)
@@ -1229,7 +1256,7 @@ fn toggle(
                         ))
                         .child(s.text(title, 14., p.text_primary, true))
                 }))
-                .child(s.text(subtitle, 12., p.text_muted, false)),
+                .child((!subtitle.is_empty()).then(|| s.text(subtitle, 12., p.text_muted, false))),
         )
         .child(
             canvas(move || {
@@ -1251,7 +1278,7 @@ fn setting_title(s: Style, icon: I, title: &str, sub: &str) -> View {
         .flex_1()
         .gap(s.p(1.))
         .child(heading(s, icon, title))
-        .child(s.text(sub, 12., s.pal.text_muted, false))
+        .child((!sub.is_empty()).then(|| s.text(sub, 12., s.pal.text_muted, false)))
 }
 fn removable_chip(
     s: Style,
@@ -1404,9 +1431,7 @@ pub fn settings(s: Style) -> AnyElement {
                 s.row(6.)
                     .items_center()
                     .child(s.image(I::GlobeSimpleDuotone, 15., p.accent))
-                    .child(s.text("直连地址 / 域名", 12., p.text_primary, true))
-                    .child(spacer())
-                    .child(s.text("优先直连 · 支持域名、IP 或网段", 11., p.text_muted, false)),
+                    .child(s.text("直连地址 / 域名", 12., p.text_primary, true)),
             )
             .child(
                 s.row(6.)
@@ -1469,7 +1494,7 @@ pub fn settings(s: Style) -> AnyElement {
                         s.row(6.)
                             .justify_between()
                             .child(s.text(title, 12., p.text_primary, true))
-                            .child(s.text(hint, 11., p.text_muted, false)),
+                            .child((!hint.is_empty()).then(|| s.text(hint, 11., p.text_muted, false))),
                     )
                     .child(
                         s.row(6.)
@@ -1489,7 +1514,7 @@ pub fn settings(s: Style) -> AnyElement {
                 .gap(s.p(7.))
                 .child(dns_group(
                     "直连 DNS（国内与直连地址）",
-                    "留空默认使用系统 DNS",
+                    "",
                     "如 223.5.5.5 或 https://223.5.5.5/dns-query…",
                     DnsKind::Direct,
                     direct_dns_draft,
@@ -1498,7 +1523,7 @@ pub fn settings(s: Style) -> AnyElement {
                 ))
                 .child(dns_group(
                     "代理 DNS（海外与代理地址）",
-                    "留空默认 DoH / DoT",
+                    "",
                     "如 https://dns.google/dns-query 或 tls://8.8.8.8…",
                     DnsKind::Proxy,
                     proxy_dns_draft,
@@ -1543,7 +1568,7 @@ pub fn settings(s: Style) -> AnyElement {
                 I::SunDuotone
             },
             "昼 / 夜主题",
-            "瓷白钴蓝 · 赤曜红陆",
+            "",
         ))
         .child(
             s.row(2.)
@@ -1598,12 +1623,6 @@ pub fn settings(s: Style) -> AnyElement {
                             .collect::<Vec<_>>()
                         })),
                 ),
-        )
-        .child(
-            text(move || scale.get())
-                .font_family(crate::controls::UI_FONT)
-                .text_size(s.p(12.))
-                .text_color(p.text_muted),
         );
     #[cfg(windows)]
     let service = dynamic(move || {
@@ -1662,7 +1681,7 @@ pub fn settings(s: Style) -> AnyElement {
         .child(toggle(
             s,
             "全局分流规则",
-            "默认开 · 国内直连、海外与 AI 防风控自动分流",
+            "",
             (I::SlidersHorizontalDuotone, I::SlidersHorizontalFill),
             |a| a.use_global_rules,
             Message::ToggleGlobalRules,
@@ -1673,7 +1692,7 @@ pub fn settings(s: Style) -> AnyElement {
         .child(toggle(
             s,
             "覆写 DNS",
-            "默认关 · 自定义直连与代理 DNS（直连默认系统 DNS）",
+            "",
             (I::ShieldCheckDuotone, I::ShieldCheckFill),
             |a| a.override_dns,
             Message::ToggleOverrideDns,
@@ -1683,7 +1702,7 @@ pub fn settings(s: Style) -> AnyElement {
         .child(toggle(
             s,
             "启用 IPv6",
-            "默认关 · 仅走 IPv4 防解析超时",
+            "",
             (I::GlobeSimpleDuotone, I::GlobeSimpleFill),
             |a| a.ipv6,
             Message::ToggleIpv6,
@@ -1691,7 +1710,7 @@ pub fn settings(s: Style) -> AnyElement {
         .child(toggle(
             s,
             "防 WebRTC 泄露",
-            "默认关 · 拦截 STUN/TURN UDP 探测，防止浏览器暴露真实 IP",
+            "",
             (I::ShieldCheckDuotone, I::ShieldCheckFill),
             |a| a.anti_webrtc,
             Message::ToggleAntiWebrtc,
@@ -1699,7 +1718,7 @@ pub fn settings(s: Style) -> AnyElement {
         .child(toggle(
             s,
             "防 DNS 泄露",
-            "默认关 · 阻断外部 DoT(853) 并强制公共 DoH/DNS 走代理",
+            "",
             (I::ShieldCheckDuotone, I::ShieldCheckFill),
             |a| a.anti_dns_leak,
             Message::ToggleAntiDnsLeak,
@@ -1707,7 +1726,7 @@ pub fn settings(s: Style) -> AnyElement {
         .child(toggle(
             s,
             "防 IP / IPv6 泄露",
-            "默认关 · 启用严格路由、阻断公网 IPv6 与 QUIC(UDP 443) 回落",
+            "",
             (I::ShieldCheckDuotone, I::ShieldCheckFill),
             |a| a.anti_ip_leak,
             Message::ToggleAntiIpLeak,
@@ -1726,9 +1745,7 @@ pub fn settings(s: Style) -> AnyElement {
                     s.row(6.)
                         .items_center()
                         .child(s.image(I::FoldersDuotone, 15., p.accent))
-                        .child(s.text("进程级分流规则", 12., p.text_primary, true))
-                        .child(spacer())
-                        .child(s.text("按程序名强制直连或代理（如 chrome.exe）", 11., p.text_muted, false)),
+                        .child(s.text("进程级分流规则", 12., p.text_primary, true)),
                 )
                 .child(
                     s.row(6.)
@@ -1805,7 +1822,7 @@ pub fn settings(s: Style) -> AnyElement {
         .child(toggle(
             s,
             "断流保护（Kill Switch）",
-            "TUN 意外中断时阻断非局域网出站流量（系统级需管理员权限）",
+            "",
             (I::ShieldCheckDuotone, I::ShieldCheckFill),
             |a| a.kill_switch,
             Message::ToggleKillSwitch,
@@ -1832,7 +1849,7 @@ pub fn settings(s: Style) -> AnyElement {
         .child(cfg!(windows).then(|| toggle(
             s,
             "开机静默自启",
-            "随 Windows 登录静默驻留托盘，自动恢复上次连接状态",
+            "",
             (I::PlugsConnectedDuotone, I::PlugsConnectedFill),
             |a| a.launch_on_startup,
             Message::ToggleLaunchOnStartup,
@@ -1848,9 +1865,7 @@ pub fn settings(s: Style) -> AnyElement {
                 .child(
                     view()
                         .flex_1()
-                        .gap(s.p(2.))
-                        .child(s.text("全局快捷键（切换连接）", 12., p.text_primary, true))
-                        .child(s.text("点击右侧按钮轮换：Ctrl+Alt+T / Alt+Shift+T / 关闭", 11., p.text_muted, false)),
+                        .child(s.text("全局快捷键（切换连接）", 12., p.text_primary, true)),
                 )
                 .child(dynamic(move || {
                     let label = hotkey.get().unwrap_or_else(|| "已关闭".to_string());
@@ -1916,9 +1931,7 @@ pub fn settings(s: Style) -> AnyElement {
                 .child(
                     view()
                         .flex_1()
-                        .gap(s.p(2.))
-                        .child(s.text("一键诊断报告", 12., p.text_primary, true))
-                        .child(s.text("导出已脱敏的配置状态与内核日志", 11., p.text_muted, false)),
+                        .child(s.text("一键诊断报告", 12., p.text_primary, true)),
                 )
                 .child(chip(
                     s,

@@ -336,7 +336,18 @@ fn titlebar(s: Style, c: Chrome, pane: Memo<ActivePane>) -> View {
 fn hero(s: Style, globe_ref: Option<nsh_core::element::ElementRef>, side: bool) -> View {
     let ui = Ui::get();
     let p = s.pal;
-    let state = ui.observe(|a| (a.conn.clone(), a.active_node().cloned(), a.nodes.is_empty(), a.loading_initial));
+    let state = ui.observe(|a| {
+        (
+            a.conn.clone(),
+            a.active_node().map(|n| {
+                let mut item = n.clone();
+                item.name = a.settings.display_node_name(&n.name).to_string();
+                item
+            }),
+            a.nodes.is_empty(),
+            a.loading_initial,
+        )
+    });
     let live = ui.observe(|a| (a.is_connected(), a.is_connecting()));
     let shown = ui.observe(|a| a.visible && !a.mini);
     #[cfg(not(target_os = "android"))]

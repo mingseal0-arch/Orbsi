@@ -151,6 +151,19 @@ pub struct AppSettings {
     pub active_profile_id: Option<String>,
     #[serde(default)]
     pub selected_node: Option<String>,
+    /// Optional custom display names for nodes (`original_node_name -> custom_display_name`).
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub node_aliases: std::collections::HashMap<String, String>,
+}
+
+impl AppSettings {
+    pub fn display_node_name<'a>(&'a self, raw: &'a str) -> &'a str {
+        self.node_aliases
+            .get(raw)
+            .map(String::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(raw)
+    }
 }
 
 fn default_true() -> bool {
@@ -188,6 +201,7 @@ impl Default for AppSettings {
             hotkey_toggle: Some("Ctrl+Alt+T".to_string()),
             active_profile_id: None,
             selected_node: None,
+            node_aliases: std::collections::HashMap::new(),
         }
     }
 }

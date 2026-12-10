@@ -169,6 +169,10 @@ pub enum Message {
     RenameProfileInputChanged(String),
     CommitRenameProfile,
     CancelRenameProfile,
+    StartRenameNode(String),
+    RenameNodeInputChanged(String),
+    CommitRenameNode,
+    CancelRenameNode,
     OpenProfileFile(String),
     RefreshUrlProfile(String, String),
     UrlRefreshDone {
@@ -371,6 +375,8 @@ pub struct OrbsiApp {
     pub(super) profile_switcher_open: bool,
     pub(super) rename_profile_id: Option<String>,
     pub(super) rename_profile_draft: String,
+    pub(super) rename_node_target: Option<String>,
+    pub(super) rename_node_draft: String,
     connections_in_flight: bool,
     pub(super) sort_by_delay: bool,
     pub(super) speed_down_bps: u64,
@@ -465,6 +471,8 @@ impl OrbsiApp {
             profile_switcher_open: false,
             rename_profile_id: None,
             rename_profile_draft: String::new(),
+            rename_node_target: None,
+            rename_node_draft: String::new(),
             connections_in_flight: false,
             sort_by_delay: false,
             speed_down_bps: 0,
@@ -1254,6 +1262,30 @@ impl OrbsiApp {
                 self.rename_profile_id = None;
                 self.rename_profile_draft.clear();
                 self.banner_msg = Some((false, format!("订阅已重命名为「{new_name}」")));
+            }
+            Message::StartRenameNode(raw) => {
+                self.rename_node_draft = self.settings.display_node_name(&raw).to_string();
+                self.rename_node_target = Some(raw);
+            }
+            Message::RenameNodeInputChanged(v) => {
+                self.rename_node_draft = v;
+            }
+            Message::CancelRenameNode => {
+                self.rename_node_target = None;
+                self.rename_node_draft.clear();
+            }
+            Message::CommitRenameNode => {
+                let Some(raw) = self.rename_node_target.take() else {
+                    return;
+                };
+                let new_name = self.rename_node_draft.trim().to_string();
+                self.rename_node_draft.clear();
+                if new_name.is_empty() || new_name == raw {
+                    self.settings.node_aliases.remove(&raw);
+                } else {
+                    self.settings.node_aliases.insert(raw, new_name);
+                }
+                self.save_settings_quiet();
             }
             Message::Activated(epoch, id, result) => {
                 if epoch != self.profile_epoch.load(Ordering::Relaxed) || self.pending_profile.as_ref() != Some(&id) { return; }
