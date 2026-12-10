@@ -861,6 +861,20 @@ pub fn connections(s: Style) -> AnyElement {
                 meta_parts.push(c.chain.clone());
             }
             let meta = meta_parts.join(" · ");
+            let chain_upper = c.chain.to_ascii_uppercase();
+            let (route_label, route_fg, route_bg) = if chain_upper.contains("DIRECT") {
+                ("直连", p.success, p.pill_bg)
+            } else if chain_upper.contains("REJECT") {
+                ("拦截", p.danger, p.pill_bg)
+            } else {
+                ("代理", p.accent, p.accent_soft)
+            };
+            let route_badge = view()
+                .px(s.p(5.))
+                .py(s.p(1.))
+                .rounded(s.p(4.))
+                .bg(route_bg)
+                .child(s.text(route_label, 10.5, route_fg, true));
             let row_card = s
                 .card()
                 .px(s.p(9.))
@@ -868,6 +882,8 @@ pub fn connections(s: Style) -> AnyElement {
                 .gap(s.p(4.))
                 .child(
                     s.row(6.)
+                        .items_center()
+                        .child(route_badge)
                         .child(
                             s.text(target.clone(), 12.5, p.text_primary, true)
                                 .flex_1()
@@ -883,19 +899,6 @@ pub fn connections(s: Style) -> AnyElement {
                                 .flex_1()
                                 .number_of_lines(1),
                         )
-                        .child((!proc_name.is_empty()).then(|| {
-                            chip(
-                                s,
-                                "进程直连",
-                                None,
-                                Message::AddProcessRule {
-                                    direct: true,
-                                    name: Some(proc_name.clone()),
-                                },
-                                false,
-                                true,
-                            )
-                        }))
                         .child(chip(
                             s,
                             "直连",
