@@ -807,7 +807,7 @@ pub fn preview_rule_match(raw: &str, settings: &crate::config::AppSettings) -> S
         }
     }
     if settings.use_global_rules {
-        if let Some(action) = match_global_yaml_rules(&entry, BUILTIN_GLOBAL_RULES) {
+        if let Some(action) = match_global_yaml_rules(&entry, DEFAULT_GLOBAL_RULES_YAML) {
             return format!("命中：内置全局规则 → {action}");
         }
         if entry.ends_with(".cn") || entry == "cn" {
