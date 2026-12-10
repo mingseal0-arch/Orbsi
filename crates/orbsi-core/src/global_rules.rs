@@ -669,8 +669,76 @@ pub fn normalize_dns_entry(raw: &str) -> Result<String, String> {
     Err("请输入有效的 DNS IP（如 223.5.5.5）或 DoH/DoT 地址（如 https://dns.alidns.com/dns-query）".to_string())
 }
 
-/// Previews which high-priority user/security rule a domain, IP, or process name will hit first.
+fn ip_in_cidr(ip: std::net::IpAddr, cidr: &str) -> bool {
+    let Some((net_str, prefix_str)) = cidr.trim().split_once('/') else {
+        return false;
+    };
+    let (Ok(net_ip), Ok(prefix)) = (net_str.trim().parse::<std::net::IpAddr>(), prefix_str.trim().parse::<u32>()) else {
+        return false;
+    };
+    match (ip, net_ip) {
+        (std::net::IpAddr::V4(a), std::net::IpAddr::V4(b)) if prefix <= 32 => {
+            let mask = if prefix == 0 { 0 } else { !0u32 << (32 - prefix) };
+            (u32::from(a) & mask) == (u32::from(b) & mask)
+        }
+        (std::net::IpAddr::V6(a), std::net::IpAddr::V6(b)) if prefix <= 128 => {
+            let mask = if prefix == 0 { 0 } else { !0u128 << (128 - prefix) };
+            (u128::from(a) & mask) == (u128::from(b) & mask)
+        }
+        _ => false,
+    }
+}
+
+fn match_global_yaml_rules(entry: &str, yaml: &str) -> Option<&'static str> {
+    let root: Value = serde_yaml_ng::from_str(yaml.trim().trim_start_matches('\u{feff}')).ok()?;
+    let rules = root.get(Value::String("rules".into()))?.as_sequence()?;
+    let parsed_ip = entry.parse::<std::net::IpAddr>().ok();
+    for item in rules {
+        let Some(rule) = item.as_str() else { continue };
+        let rule = rule.trim();
+        let parts: Vec<&str> = rule.split(',').map(str::trim).collect();
+        if parts.len() < 3 {
+            continue;
+        }
+        let kind = parts[0].to_ascii_uppercase();
+        let pred = parts[1];
+        let target = parts[2];
+        let action: &'static str = if target.eq_ignore_ascii_case("DIRECT") {
+            "DIRECT"
+        } else if target.eq_ignore_ascii_case("REJECT") {
+            "REJECT"
+        } else if target.eq_ignore_ascii_case("PROXY") {
+            "PROXY"
+        } else {
+            continue;
+        };
+        let matched = match kind.as_str() {
+            "DOMAIN" => parsed_ip.is_none() && entry.eq_ignore_ascii_case(pred),
+            "DOMAIN-SUFFIX" => {
+                parsed_ip.is_none()
+                    && (entry.eq_ignore_ascii_case(pred)
+                        || entry.to_ascii_lowercase().ends_with(&format!(".{}", pred.to_ascii_lowercase())))
+            }
+            "DOMAIN-KEYWORD" => {
+                parsed_ip.is_none() && entry.to_ascii_lowercase().contains(&pred.to_ascii_lowercase())
+            }
+            "IP-CIDR" | "IP-CIDR6" => parsed_ip.is_some_and(|ip| ip_in_cidr(ip, pred)),
+            _ => false,
+        };
+        if matched {
+            return Some(action);
+        }
+    }
+    None
+}
+
+/// Previews which routing decision (`DIRECT` / `PROXY` / `REJECT`) a domain, IP, or process name will hit.
 pub fn preview_rule_match(raw: &str, settings: &crate::config::AppSettings) -> String {
+    match settings.mode {
+        crate::config::ProxyMode::Direct => return "当前为直连模式 → DIRECT".to_string(),
+        crate::config::ProxyMode::Global => return "当前为全局模式 → PROXY".to_string(),
+        crate::config::ProxyMode::Rule => {}
+    }
     if let Ok(proc_name) = normalize_process_name(raw) {
         if let Some(hit) = settings
             .process_direct_rules
@@ -691,11 +759,17 @@ pub fn preview_rule_match(raw: &str, settings: &crate::config::AppSettings) -> S
         Ok(e) => e,
         Err(e) => return e,
     };
+    let parsed_ip = entry.parse::<std::net::IpAddr>().ok();
     let matches_entry = |rule: &str| -> bool {
         if rule == entry {
             return true;
         }
-        if !entry.contains('/') && entry.parse::<std::net::IpAddr>().is_err() {
+        if let Some(ip) = parsed_ip {
+            if ip_in_cidr(ip, rule) {
+                return true;
+            }
+        }
+        if !entry.contains('/') && parsed_ip.is_none() {
             return entry.ends_with(&format!(".{rule}"));
         }
         false
@@ -726,17 +800,38 @@ pub fn preview_rule_match(raw: &str, settings: &crate::config::AppSettings) -> S
         return "命中：防 DNS 泄露规则 → PROXY".to_string();
     }
     if settings.anti_ip_leak && !settings.ipv6 {
-        if let Ok(std::net::IpAddr::V6(v6)) = entry.parse::<std::net::IpAddr>() {
+        if let Some(std::net::IpAddr::V6(v6)) = parsed_ip {
             if !v6.is_loopback() && !v6.is_unspecified() && (v6.segments()[0] & 0xe000) == 0x2000 {
                 return "命中：防公网 IPv6 泄露规则 → REJECT".to_string();
             }
         }
     }
-    if entry.ends_with(".cn") || entry == "cn" {
-        return "预计命中：国内直连规则 (.cn) → DIRECT".to_string();
-    }
     if settings.use_global_rules {
-        "未命中置顶规则，将交由全局分流规则 (global-rules.yaml) 判定".to_string()
+        if let Some(action) = match_global_yaml_rules(&entry, BUILTIN_GLOBAL_RULES) {
+            return format!("命中：内置全局规则 → {action}");
+        }
+        if entry.ends_with(".cn") || entry == "cn" {
+            return "预计命中：国内直连规则 (.cn) → DIRECT".to_string();
+        }
+        for cn_dom in [
+            "baidu.com", "qq.com", "weixin.qq.com", "taobao.com", "tmall.com",
+            "jd.com", "bilibili.com", "zhihu.com", "douyin.com", "aliyun.com",
+            "163.com", "weibo.com", "alipay.com",
+        ] {
+            if entry == cn_dom || entry.ends_with(&format!(".{cn_dom}")) {
+                return "预计命中：国内规则集 (cn_domain) → DIRECT".to_string();
+            }
+        }
+        for proxy_dom in [
+            "google.com", "youtube.com", "github.com", "githubusercontent.com",
+            "telegram.org", "t.me", "x.com", "twitter.com", "facebook.com",
+            "instagram.com", "netflix.com", "wikipedia.org",
+        ] {
+            if entry == proxy_dom || entry.ends_with(&format!(".{proxy_dom}")) {
+                return "预计命中：海外规则集 → PROXY".to_string();
+            }
+        }
+        "预计命中：默认兜底规则 (MATCH) → PROXY（若属国内 IP/域名规则集则 → DIRECT）".to_string()
     } else {
         "未命中置顶规则，将交由当前订阅自带规则判定".to_string()
     }
