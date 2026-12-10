@@ -222,6 +222,7 @@ pub fn main_screen() -> AnyElement {
     })
 }
 
+#[cfg(target_os = "macos")]
 fn settings_button(s: Style, c: Chrome, pane: Memo<ActivePane>) -> AnyElement {
     let ui = Ui::get();
     let p = s.pal;
@@ -277,12 +278,11 @@ fn titlebar(s: Style, c: Chrome, pane: Memo<ActivePane>) -> impl IntoElement {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn titlebar(s: Style, c: Chrome, pane: Memo<ActivePane>) -> View {
+fn titlebar(s: Style, _c: Chrome, _pane: Memo<ActivePane>) -> View {
     let ui = Ui::get();
     let win = desktop::current_window();
     let connected = ui.observe(|a| a.is_connected());
     let p = s.pal;
-    let gear = settings_button(s, c, pane);
     view()
         .relative()
         .h(s.p(MAIN_TITLE_HEIGHT))
@@ -312,7 +312,21 @@ fn titlebar(s: Style, c: Chrome, pane: Memo<ActivePane>) -> View {
                             .h(s.p(32.)),
                         ),
                 )
-                .child(gear)
+                .child(s.icon_button(
+                    if p.is_dark {
+                        I::SunFill
+                    } else {
+                        I::MoonStarsDuotone
+                    },
+                    if p.is_dark { "浅色" } else { "暗色" },
+                    18.,
+                    if p.is_dark {
+                        rgb(0xfbbf24)
+                    } else {
+                        rgb(0x4f46e5)
+                    },
+                    ui.action(Message::ToggleThemeQuick),
+                ))
                 .child(s.icon_button(
                     I::PictureInPictureDuotone,
                     "悬浮网速条",
@@ -729,37 +743,36 @@ fn footer(
             }
             row
         }));
-    let theme = button()
-        .h(s.p(28.))
-        .px(s.p(10.))
-        .flex_row()
-        .items_center()
-        .gap(s.p(5.))
-        .rounded(s.p(6.))
-        .border(s.p(1.))
-        .border_color(p.footer_btn_border)
-        .bg(p.footer_btn_bg)
-        .accessibility_label(if p.is_dark { "浅色" } else { "暗色" })
-        .on_press(Ui::get().action(Message::ToggleThemeQuick))
-        .child(s.image(
-            if p.is_dark {
-                I::SunFill
+    let settings_btn = dynamic(move || {
+        let here = pane.get() == ActivePane::Settings;
+        button()
+            .h(s.p(28.))
+            .px(s.p(10.))
+            .flex_row()
+            .items_center()
+            .gap(s.p(5.))
+            .rounded(s.p(6.))
+            .border(s.p(1.))
+            .border_color(if here { p.accent } else { p.footer_btn_border })
+            .bg(if here { p.accent_soft } else { p.footer_btn_bg })
+            .accessibility_label("设置")
+            .on_press(Ui::get().action(if here {
+                Message::Navigate(ActivePane::Nodes)
             } else {
-                I::MoonStarsDuotone
-            },
-            14.,
-            if p.is_dark {
-                rgb(0xfbbf24)
-            } else {
-                rgb(0x4f46e5)
-            },
-        ))
-        .child(s.text(
-            if p.is_dark { "浅色" } else { "暗色" },
-            12.,
-            p.text_primary,
-            true,
-        ));
+                Message::OpenPane(ActivePane::Settings)
+            }))
+            .child(s.image(
+                if here { I::GearSixFill } else { I::GearSixDuotone },
+                14.,
+                if here { p.accent } else { p.text_secondary },
+            ))
+            .child(s.text(
+                "设置",
+                12.,
+                if here { p.accent } else { p.text_primary },
+                true,
+            ))
+    });
     s.row(0.)
         .px(s.p(10.))
         .h(s.p(48.))
@@ -769,7 +782,7 @@ fn footer(
         .bg(p.footer_bg)
         .child(dock)
         .child(spacer())
-        .child(block_controls(view().child(theme), move || guided.get()))
+        .child(block_controls(view().child(settings_btn), move || guided.get()))
 }
 
 fn view_menu(s: Style, c: Chrome, pane: Memo<ActivePane>) -> View {

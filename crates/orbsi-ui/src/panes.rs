@@ -1323,7 +1323,6 @@ pub fn settings(s: Style) -> AnyElement {
     let proc_direct_rules = ui.observe(|a| a.settings.process_direct_rules.clone());
     let proc_proxy_rules = ui.observe(|a| a.settings.process_proxy_rules.clone());
     let kill_switch_engaged = ui.observe(|a| a.kill_switch_engaged);
-    let hotkey = ui.observe(|a| a.settings.hotkey_toggle.clone());
     let core_info = ui.observe(|a| {
         (
             a.core_ver_display.clone(),
@@ -1703,24 +1702,6 @@ pub fn settings(s: Style) -> AnyElement {
             |a| a.launch_on_startup,
             Message::ToggleLaunchOnStartup,
         )))
-        .child(cfg!(windows).then(|| {
-            s.card()
-                .px(s.p(9.))
-                .py(s.p(6.))
-                .flex_row()
-                .items_center()
-                .gap(s.p(8.))
-                .child(s.image(I::LightningFill, 17., p.accent))
-                .child(
-                    view()
-                        .flex_1()
-                        .child(s.text("全局快捷键（切换连接）", 12., p.text_primary, true)),
-                )
-                .child(dynamic(move || {
-                    let label = hotkey.get().unwrap_or_else(|| "已关闭".to_string());
-                    chip(s, &label, Some(I::LightningFill), Message::CycleHotkey, false, true)
-                }))
-        }))
         .child(
             s.card()
                 .px(s.p(9.))

@@ -213,8 +213,6 @@ pub enum Message {
     ToggleKillSwitch,
     ReleaseKillSwitch,
     ToggleCompactNodes,
-    CycleHotkey,
-    HotkeyToggle,
     ExportDiagnostics,
     OpenSettingsModal(SettingsModal),
     CloseSettingsModal,
@@ -543,8 +541,6 @@ impl OrbsiApp {
         if !reconnect {
             app.perform(async move { engine.cleanup_orphan_helper_core().await }, |_| Message::Noop);
         }
-        #[cfg(windows)]
-        window_win::start_global_hotkey_listener(app.tx.clone(), app.settings.hotkey_toggle.clone());
         Ok(app)
     }
     fn perform<F, T>(&self, job: F, finish: impl FnOnce(T) -> Message + 'static)
@@ -1632,20 +1628,6 @@ impl OrbsiApp {
             Message::ToggleCompactNodes => {
                 self.settings.compact_nodes = !self.settings.compact_nodes;
                 self.save_settings_quiet();
-            }
-            Message::CycleHotkey => {
-                let next = match self.settings.hotkey_toggle.as_deref() {
-                    Some("Ctrl+Alt+T") => Some("Alt+Shift+T".to_string()),
-                    Some("Alt+Shift+T") => None,
-                    _ => Some("Ctrl+Alt+T".to_string()),
-                };
-                self.settings.hotkey_toggle = next.clone();
-                #[cfg(windows)]
-                window_win::set_global_hotkey(next.as_deref());
-                self.save_settings_quiet();
-            }
-            Message::HotkeyToggle => {
-                self.update(Message::ToggleConnect);
             }
             Message::ExportDiagnostics => {
                 let status = match &self.conn {

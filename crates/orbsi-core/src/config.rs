@@ -144,9 +144,6 @@ pub struct AppSettings {
     /// Render node rows in compact single-line density.
     #[serde(default)]
     pub compact_nodes: bool,
-    /// Global hotkey string (e.g. `"Ctrl+Alt+T"`) to toggle TUN connection.
-    #[serde(default)]
-    pub hotkey_toggle: Option<String>,
     #[serde(default)]
     pub active_profile_id: Option<String>,
     #[serde(default)]
@@ -198,7 +195,6 @@ impl Default for AppSettings {
             process_proxy_rules: Vec::new(),
             kill_switch: false,
             compact_nodes: false,
-            hotkey_toggle: Some("Ctrl+Alt+T".to_string()),
             active_profile_id: None,
             selected_node: None,
             node_aliases: std::collections::HashMap::new(),
