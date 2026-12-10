@@ -24,8 +24,9 @@ pub fn delay_color(ms: Option<u32>, p: OrbsiPalette) -> Rgba {
 }
 fn heading(s: Style, icon: I, label: &str) -> View {
     s.row(6.)
+        .items_center()
         .child(s.image(icon, 16., s.pal.accent))
-        .child(s.text(label, 14., s.pal.text_primary, true))
+        .child(s.text(label, 13., s.pal.text_primary, true))
 }
 fn header(s: Style, title: &str) -> View {
     let p = s.pal;
@@ -716,59 +717,60 @@ pub fn connections(s: Style) -> AnyElement {
     let dns_draft = ui.observe(|a| a.dns_query_draft.clone());
     let dns_result = ui.observe(|a| a.dns_query_result.clone());
     let dns_logs = ui.observe(|a| a.dns_logs.clone());
-    let toolbar = s.row(6.).px(s.p(12.)).py(s.p(6.)).child(
-        s.field(
-            "筛选连接（域名 / IP / 进程 / 规则）…",
-            query,
-            Message::ConnSearchChanged,
-            None,
-        ),
-    )
-    .child(when(
-        move || !query.get().is_empty(),
-        move || {
-            button()
-                .w(s.p(24.))
-                .accessibility_label("清除筛选")
-                .on_press(Ui::get().action(Message::ClearConnSearch))
-                .child(s.image(I::XCircleFill, 14., p.text_muted))
-        },
-    ))
-    .child(dynamic(move || {
-        let mode = sort_mode.get();
-        chip(
-            s,
-            &format!("排序:{}", mode.label_zh()),
-            Some(I::SortAscendingDuotone),
-            Message::CycleConnSort,
-            false,
-            true,
+    let toolbar = view()
+        .px(s.p(12.))
+        .py(s.p(6.))
+        .gap(s.p(6.))
+        .child(
+            s.row(6.)
+                .child(s.field(
+                    "筛选连接（域名 / IP / 进程 / 规则）…",
+                    query,
+                    Message::ConnSearchChanged,
+                    None,
+                ))
+                .child(when(
+                    move || !query.get().is_empty(),
+                    move || {
+                        button()
+                            .w(s.p(24.))
+                            .accessibility_label("清除筛选")
+                            .on_press(Ui::get().action(Message::ClearConnSearch))
+                            .child(s.image(I::XCircleFill, 14., p.text_muted))
+                    },
+                )),
         )
-    }))
-    .child(chip(
-        s,
-        "历史与统计",
-        Some(I::FoldersDuotone),
-        Message::OpenSettingsModal(SettingsModal::ConnHistory),
-        false,
-        true,
-    ))
-    .child(chip(
-        s,
-        "刷新",
-        Some(I::ArrowsClockwiseDuotone),
-        Message::RefreshConnections,
-        false,
-        true,
-    ))
-    .child(chip(
-        s,
-        "断开全部",
-        Some(I::TrashDuotone),
-        Message::CloseAllConnections,
-        false,
-        true,
-    ));
+        .child(
+            s.row(6.)
+                .child(dynamic(move || {
+                    let mode = sort_mode.get();
+                    chip(
+                        s,
+                        &format!("排序:{}", mode.label_zh()),
+                        Some(I::SortAscendingDuotone),
+                        Message::CycleConnSort,
+                        false,
+                        true,
+                    )
+                }))
+                .child(chip(
+                    s,
+                    "历史与统计",
+                    Some(I::FoldersDuotone),
+                    Message::OpenSettingsModal(SettingsModal::ConnHistory),
+                    false,
+                    true,
+                ))
+                .child(spacer())
+                .child(chip(
+                    s,
+                    "断开全部",
+                    Some(I::TrashDuotone),
+                    Message::CloseAllConnections,
+                    false,
+                    true,
+                )),
+        );
     let dns_box = s
         .card()
         .px(s.p(9.))
@@ -1245,9 +1247,9 @@ fn toggle(
         })
         .flex_row()
         .items_center()
-        .gap(s.p(10.))
-        .px(s.p(9.))
-        .py(s.p(4.))
+        .gap(s.p(8.))
+        .h(s.p(40.))
+        .px(s.p(10.))
         .on_press(Ui::get().action(msg))
         .hover(move |v| v.bg(p.surface_hover))
         .child(
@@ -1256,6 +1258,7 @@ fn toggle(
                 .gap(s.p(1.))
                 .child(dynamic(move || {
                     s.row(6.)
+                        .items_center()
                         .child(s.image(
                             if state.get() { icons.1 } else { icons.0 },
                             16.,
@@ -1265,7 +1268,7 @@ fn toggle(
                                 p.text_secondary
                             },
                         ))
-                        .child(s.text(title, 14., p.text_primary, true))
+                        .child(s.text(title, 13., p.text_primary, true))
                 }))
                 .child((!subtitle.is_empty()).then(|| s.text(subtitle, 12., p.text_muted, false))),
         )
@@ -1392,14 +1395,14 @@ pub fn settings(s: Style) -> AnyElement {
     );
     let direct_section = s
         .card()
-        .px(s.p(9.))
-        .py(s.p(6.))
+        .h(s.p(40.))
+        .px(s.p(10.))
         .flex_row()
         .items_center()
         .gap(s.p(8.))
-        .child(s.image(I::GlobeSimpleDuotone, 17., p.accent))
+        .child(s.image(I::GlobeSimpleDuotone, 16., p.accent))
         .child(
-            s.text("直连地址 / 域名", 12., p.text_primary, true)
+            s.text("直连地址 / 域名", 13., p.text_primary, true)
                 .flex_1(),
         )
         .child(dynamic(move || {
@@ -1418,14 +1421,14 @@ pub fn settings(s: Style) -> AnyElement {
         move || override_dns.get(),
         move || {
             s.card()
-                .px(s.p(9.))
-                .py(s.p(6.))
+                .h(s.p(40.))
+                .px(s.p(10.))
                 .flex_row()
                 .items_center()
                 .gap(s.p(8.))
-                .child(s.image(I::ShieldCheckDuotone, 17., p.accent))
+                .child(s.image(I::ShieldCheckDuotone, 16., p.accent))
                 .child(
-                    s.text("直连 / 代理 DNS", 12., p.text_primary, true)
+                    s.text("直连 / 代理 DNS", 13., p.text_primary, true)
                         .flex_1(),
                 )
                 .child(dynamic(move || {
@@ -1465,8 +1468,8 @@ pub fn settings(s: Style) -> AnyElement {
     };
     let theme = s
         .card()
-        .px(s.p(9.))
-        .py(s.p(4.))
+        .h(s.p(40.))
+        .px(s.p(10.))
         .flex_row()
         .items_center()
         .gap(s.p(6.))
@@ -1509,12 +1512,14 @@ pub fn settings(s: Style) -> AnyElement {
     #[cfg(not(target_os = "android"))]
     let zoom = s
         .card()
-        .px(s.p(9.))
-        .py(s.p(4.))
-        .gap(s.p(2.))
+        .h(s.p(40.))
+        .px(s.p(10.))
+        .justify_center()
         .child(
             s.row(6.)
-                .child(heading(s, I::SlidersHorizontalDuotone, "界面缩放"))
+                .items_center()
+                .child(s.image(I::SlidersHorizontalDuotone, 16., p.accent))
+                .child(s.text("界面缩放", 13., p.text_primary, true))
                 .child(spacer())
                 .child(
                     s.row(2.)
@@ -1648,14 +1653,14 @@ pub fn settings(s: Style) -> AnyElement {
     let body = body
         .child(
             s.card()
-                .px(s.p(9.))
-                .py(s.p(6.))
+                .h(s.p(40.))
+                .px(s.p(10.))
                 .flex_row()
                 .items_center()
                 .gap(s.p(8.))
-                .child(s.image(I::FoldersDuotone, 17., p.accent))
+                .child(s.image(I::FoldersDuotone, 16., p.accent))
                 .child(
-                    s.text("进程级分流规则", 12., p.text_primary, true)
+                    s.text("进程级分流规则", 13., p.text_primary, true)
                         .flex_1(),
                 )
                 .child(dynamic(move || {
@@ -1708,29 +1713,24 @@ pub fn settings(s: Style) -> AnyElement {
         )))
         .child(
             s.card()
-                .px(s.p(9.))
-                .py(s.p(6.))
+                .h(s.p(40.))
+                .px(s.p(10.))
                 .flex_row()
                 .items_center()
                 .gap(s.p(8.))
-                .child(s.image(I::ArrowsClockwiseDuotone, 17., p.accent))
-                .child(
-                    view()
-                        .flex_1()
-                        .gap(s.p(2.))
-                        .child(s.text("Mihomo 内核版本", 12., p.text_primary, true))
-                        .child(dynamic(move || {
-                            let (ver, busy, upd) = core_info.get();
-                            let msg = if busy {
-                                "正在检查或下载最新内核…".to_string()
-                            } else if let Some(info) = upd {
-                                format!("当前 {ver} · 可更新至 {}", info.latest_version)
-                            } else {
-                                format!("当前版本：{ver}")
-                            };
-                            s.text(msg, 11., p.text_muted, false)
-                        })),
-                )
+                .child(s.image(I::ArrowsClockwiseDuotone, 16., p.accent))
+                .child(s.text("Mihomo 内核", 13., p.text_primary, true))
+                .child(dynamic(move || {
+                    let (ver, busy, upd) = core_info.get();
+                    let msg = if busy {
+                        "处理中…".to_string()
+                    } else if let Some(info) = upd {
+                        format!("{ver} → {}", info.latest_version)
+                    } else {
+                        ver
+                    };
+                    s.text(msg, 11.5, p.text_muted, false).flex_1()
+                }))
                 .child(dynamic(move || {
                     let (_, busy, upd) = core_info.get();
                     if let Some(info) = upd {
@@ -1745,7 +1745,7 @@ pub fn settings(s: Style) -> AnyElement {
                     } else {
                         chip(
                             s,
-                            if busy { "检查中…" } else { "检查内核更新" },
+                            if busy { "检查中…" } else { "检查更新" },
                             Some(I::ArrowsClockwiseDuotone),
                             Message::CheckCoreUpdate,
                             false,
@@ -1756,16 +1756,16 @@ pub fn settings(s: Style) -> AnyElement {
         )
         .child(
             s.card()
-                .px(s.p(9.))
-                .py(s.p(6.))
+                .h(s.p(40.))
+                .px(s.p(10.))
                 .flex_row()
                 .items_center()
                 .gap(s.p(8.))
-                .child(s.image(I::FileCodeDuotone, 17., p.accent))
+                .child(s.image(I::FileCodeDuotone, 16., p.accent))
                 .child(
                     view()
                         .flex_1()
-                        .child(s.text("一键诊断报告", 12., p.text_primary, true)),
+                        .child(s.text("一键诊断报告", 13., p.text_primary, true)),
                 )
                 .child(chip(
                     s,
@@ -2309,7 +2309,7 @@ pub fn settings_modal(s: Style) -> AnyElement {
                         .gap(s.p(8.))
                         .child(header_row)
                         .child(banner(s, false))
-                        .child(scroll().flex_1().child(content)),
+                        .child(scroll().flex_1().child(content.pr(s.p(10.)))),
                 )
                 .into_element(),
         )
